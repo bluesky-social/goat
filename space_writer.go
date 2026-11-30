@@ -18,8 +18,14 @@ var cmdSpaceWriter = &cli.Command{
 	Commands: []*cli.Command{
 		&cli.Command{
 			Name:      "list",
+			Aliases: []string{"ls"},
 			Usage:     "list all space repos for given space",
-			ArgsUsage: `<space>`,
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space",
+					Required: true,
+				},
+			},
 			Flags:     []cli.Flag{},
 			Action:    runSpaceWriterList,
 		},
@@ -29,7 +35,7 @@ var cmdSpaceWriter = &cli.Command{
 func runSpaceWriterList(ctx context.Context, cmd *cli.Command) error {
 	dir := configDirectory(cmd.String("plc-host"))
 
-	space, err := syntax.ParseSpaceRef(cmd.Args().First())
+	space, err := syntax.ParseSpaceRef(cmd.StringArg("space"))
 	if err != nil {
 		return err
 	}

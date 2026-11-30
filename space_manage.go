@@ -9,7 +9,6 @@ import (
 	"os"
 	"time"
 
-	// TODO: will end up in indigo
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
@@ -89,12 +88,8 @@ var cmdSpaceManageCreate = &cli.Command{
 	Usage: "create spaces of different policy types",
 	Flags: []cli.Flag{
 		&cli.StringFlag{
-			Name:    "space-type",
-			Aliases: []string{"t"},
-			Usage:   "space type (NSID)",
-		},
-		&cli.StringFlag{
 			Name:  "skey",
+			Aliases: []string{"k"},
 			Usage: "space key (record-key syntax)",
 		},
 	},
@@ -102,11 +97,23 @@ var cmdSpaceManageCreate = &cli.Command{
 		&cli.Command{
 			Name:   "personal",
 			Usage:  "create a personalspace",
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space-type",
+					Required: true,
+				},
+			},
 			Action: runSpaceManageCreatePersonal,
 		},
 		&cli.Command{
 			Name:  "member",
 			Usage: "create a memberspace",
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space-type",
+					Required: true,
+				},
+			},
 			Flags: []cli.Flag{
 				&cli.BoolFlag{
 					Name:  "public-read",
@@ -136,13 +143,24 @@ var cmdSpaceManageMember = &cli.Command{
 	Commands: []*cli.Command{
 		&cli.Command{
 			Name:   "list",
-			Usage:  "list members",
+			Aliases: []string{"ls"},
+			Usage:  "list members of a memberspace",
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space",
+					Required: true,
+				},
+			},
 			Action: runSpaceManageMemberList,
 		},
 		&cli.Command{
 			Name:  "add",
-			Usage: "add an account to space",
+			Usage: "add an account to a memberspace space",
 			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space",
+					Required: true,
+				},
 				&cli.StringArg{
 					Name:     "account",
 					Required: true,
@@ -237,7 +255,7 @@ func runSpaceManageDelete(ctx context.Context, cmd *cli.Command) error {
 
 func runSpaceManageCreatePersonal(ctx context.Context, cmd *cli.Command) error {
 
-	spaceType, err := syntax.ParseNSID(cmd.String("space-type"))
+	spaceType, err := syntax.ParseNSID(cmd.StringArg("space-type"))
 	if err != nil {
 		return fmt.Errorf("space-type syntax: %w", err)
 	}
@@ -245,7 +263,7 @@ func runSpaceManageCreatePersonal(ctx context.Context, cmd *cli.Command) error {
 	if cmd.IsSet("skey") {
 		skey, err := syntax.ParseRecordKey(cmd.String("skey"))
 		if err != nil {
-			return fmt.Errorf("space-type syntax: %w", err)
+			return fmt.Errorf("space-key syntax: %w", err)
 		}
 		skeyArg = new(skey.String())
 	}
@@ -274,7 +292,7 @@ func runSpaceManageCreatePersonal(ctx context.Context, cmd *cli.Command) error {
 
 func runSpaceManageCreateMember(ctx context.Context, cmd *cli.Command) error {
 
-	spaceType, err := syntax.ParseNSID(cmd.String("space-type"))
+	spaceType, err := syntax.ParseNSID(cmd.StringArg("space-type"))
 	if err != nil {
 		return fmt.Errorf("space-type syntax: %w", err)
 	}
@@ -282,7 +300,7 @@ func runSpaceManageCreateMember(ctx context.Context, cmd *cli.Command) error {
 	if cmd.IsSet("skey") {
 		skey, err := syntax.ParseRecordKey(cmd.String("skey"))
 		if err != nil {
-			return fmt.Errorf("space-type syntax: %w", err)
+			return fmt.Errorf("space-key syntax: %w", err)
 		}
 		skeyArg = new(skey.String())
 	}
