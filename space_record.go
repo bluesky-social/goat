@@ -25,7 +25,12 @@ var cmdSpaceRecord = &cli.Command{
 		&cli.Command{
 			Name:      "get",
 			Usage:     "fetch space record from the network",
-			ArgsUsage: `<space-uri>`,
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space-uri",
+					Required: true,
+				},
+			},
 			Flags:     []cli.Flag{},
 			Action:    runSpaceRecordGet,
 		},
@@ -33,7 +38,16 @@ var cmdSpaceRecord = &cli.Command{
 			Name:      "ls",
 			Aliases:   []string{"list"},
 			Usage:     "list all records for a space repo",
-			ArgsUsage: `<space-ref> <repo-or-self>`,
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space",
+					Required: true,
+				},
+				&cli.StringArg{
+					Name:     "repo",
+					Required: true,
+				},
+			},
 			Flags: []cli.Flag{
 				&cli.StringFlag{
 					Name:  "collection",
@@ -45,7 +59,16 @@ var cmdSpaceRecord = &cli.Command{
 		&cli.Command{
 			Name:      "create",
 			Usage:     "create record from JSON",
-			ArgsUsage: `<space-ref> <file|->`,
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space",
+					Required: true,
+				},
+				&cli.StringArg{
+					Name:     "file-path",
+					Required: true,
+				},
+			},
 			Flags: []cli.Flag{
 				&cli.StringFlag{
 					Name:    "rkey",
@@ -58,7 +81,16 @@ var cmdSpaceRecord = &cli.Command{
 		&cli.Command{
 			Name:      "update",
 			Usage:     "replace existing record from JSON",
-			ArgsUsage: `<space-ref> <file>`,
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space",
+					Required: true,
+				},
+				&cli.StringArg{
+					Name:     "file-path",
+					Required: true,
+				},
+			},
 			Flags: []cli.Flag{
 				&cli.StringFlag{
 					Name:     "rkey",
@@ -72,7 +104,20 @@ var cmdSpaceRecord = &cli.Command{
 		&cli.Command{
 			Name:      "delete",
 			Usage:     "delete an existing record",
-			ArgsUsage: `<space-ref> <collection> <rkey>`,
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space",
+					Required: true,
+				},
+				&cli.StringArg{
+					Name:     "collection",
+					Required: true,
+				},
+				&cli.StringArg{
+					Name:     "rkey",
+					Required: true,
+				},
+			},
 			Flags:     []cli.Flag{},
 			Action:    runSpaceRecordDelete,
 		},
@@ -82,12 +127,7 @@ var cmdSpaceRecord = &cli.Command{
 func runSpaceRecordGet(ctx context.Context, cmd *cli.Command) error {
 	dir := configDirectory(cmd.String("plc-host"))
 
-	uriArg := cmd.Args().First()
-	if uriArg == "" {
-		return fmt.Errorf("expected a single space URI argument")
-	}
-
-	suri, err := syntax.ParseSpaceURI(uriArg)
+	suri, err := syntax.ParseSpaceURI(cmd.StringArg("space-uri"))
 	if err != nil {
 		return fmt.Errorf("not a valid space URI: %v", err)
 	}
@@ -133,10 +173,7 @@ func runSpaceRecordGet(ctx context.Context, cmd *cli.Command) error {
 func runSpaceRecordList(ctx context.Context, cmd *cli.Command) error {
 	dir := configDirectory(cmd.String("plc-host"))
 
-	if cmd.Args().Len() != 2 {
-		return fmt.Errorf("need to provide space-ref as argument")
-	}
-	space, err := syntax.ParseSpaceRef(cmd.Args().First())
+	space, err := syntax.ParseSpaceRef(cmd.StringArg("space"))
 	if err != nil {
 		return err
 	}
@@ -150,7 +187,7 @@ func runSpaceRecordList(ctx context.Context, cmd *cli.Command) error {
 	user := *client.AccountDID
 	var c *atclient.APIClient
 
-	username := cmd.Args().Slice()[1]
+	username := cmd.StringArg("repo")
 	var repo syntax.DID
 	if username == "self" {
 		repo = user
@@ -199,15 +236,12 @@ func runSpaceRecordList(ctx context.Context, cmd *cli.Command) error {
 }
 
 func runSpaceRecordCreate(ctx context.Context, cmd *cli.Command) error {
-	if cmd.Args().Len() != 2 {
-		return fmt.Errorf("need to provide space-ref as argument")
-	}
-	space, err := syntax.ParseSpaceRef(cmd.Args().First())
+	space, err := syntax.ParseSpaceRef(cmd.StringArg("space"))
 	if err != nil {
 		return err
 	}
 
-	recordPath := cmd.Args().Slice()[1]
+	recordPath := cmd.StringArg("file-path")
 	if recordPath == "" {
 		return fmt.Errorf("need to provide file path or '-' for stdin as an argument")
 	}
@@ -268,15 +302,12 @@ func runSpaceRecordCreate(ctx context.Context, cmd *cli.Command) error {
 }
 
 func runSpaceRecordUpdate(ctx context.Context, cmd *cli.Command) error {
-	if cmd.Args().Len() != 2 {
-		return fmt.Errorf("need to provide space-ref as argument")
-	}
-	space, err := syntax.ParseSpaceRef(cmd.Args().First())
+	space, err := syntax.ParseSpaceRef(cmd.StringArg("space"))
 	if err != nil {
 		return err
 	}
 
-	recordPath := cmd.Args().Slice()[1]
+	recordPath := cmd.StringArg("file-path")
 	if recordPath == "" {
 		return fmt.Errorf("need to provide file path as an argument")
 	}
@@ -329,18 +360,15 @@ func runSpaceRecordUpdate(ctx context.Context, cmd *cli.Command) error {
 }
 
 func runSpaceRecordDelete(ctx context.Context, cmd *cli.Command) error {
-	if cmd.Args().Len() != 3 {
-		return fmt.Errorf("need to provide space-ref as argument")
-	}
-	space, err := syntax.ParseSpaceRef(cmd.Args().First())
+	space, err := syntax.ParseSpaceRef(cmd.StringArg("space"))
 	if err != nil {
 		return err
 	}
-	collection, err := syntax.ParseNSID(cmd.Args().Slice()[1])
+	collection, err := syntax.ParseNSID(cmd.StringArg("collection"))
 	if err != nil {
 		return err
 	}
-	rkey, err := syntax.ParseRecordKey(cmd.Args().Slice()[2])
+	rkey, err := syntax.ParseRecordKey(cmd.StringArg("rkey"))
 	if err != nil {
 		return err
 	}

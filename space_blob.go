@@ -19,7 +19,20 @@ var cmdSpaceBlob = &cli.Command{
 		&cli.Command{
 			Name:      "download",
 			Usage:     "download a single space blob",
-			ArgsUsage: `<space> <account> <cid>`,
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space",
+					Required: true,
+				},
+				&cli.StringArg{
+					Name:     "account",
+					Required: true,
+				},
+				&cli.StringArg{
+					Name:     "cid",
+					Required: true,
+				},
+			},
 			Flags: []cli.Flag{
 				&cli.StringFlag{
 					Name:    "output",
@@ -41,18 +54,15 @@ var cmdSpaceBlob = &cli.Command{
 func runSpaceBlobDownload(ctx context.Context, cmd *cli.Command) error {
 	dir := configDirectory(cmd.String("plc-host"))
 
-	if cmd.Args().Len() < 3 {
-		return fmt.Errorf("need to provide space, repo, and blob CID arguments")
-	}
-	space, err := syntax.ParseSpaceRef(cmd.Args().Get(1))
+	space, err := syntax.ParseSpaceRef(cmd.StringArg("space"))
 	if err != nil {
 		return err
 	}
-	repo, err := syntax.ParseDID(cmd.Args().Get(2))
+	repo, err := syntax.ParseDID(cmd.StringArg("account"))
 	if err != nil {
 		return err
 	}
-	blobCID, err := syntax.ParseCID(cmd.Args().Get(3))
+	blobCID, err := syntax.ParseCID(cmd.StringArg("cid"))
 	if err != nil {
 		return err
 	}

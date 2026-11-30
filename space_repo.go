@@ -24,13 +24,23 @@ var cmdSpaceRepo = &cli.Command{
 	Commands: []*cli.Command{
 		&cli.Command{
 			Name:   "list",
+			Aliases: []string{"ls"},
 			Usage:  "list all space repos for the current account",
 			Action: runSpaceRepoList,
 		},
 		&cli.Command{
 			Name:      "export",
 			Usage:     "download space repo STAR file",
-			ArgsUsage: `<space> <repo>`,
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space",
+					Required: true,
+				},
+				&cli.StringArg{
+					Name:     "repo",
+					Required: true,
+				},
+			},
 			Flags: []cli.Flag{
 				&cli.StringFlag{
 					Name:    "output",
@@ -54,14 +64,32 @@ var cmdSpaceRepo = &cli.Command{
 		&cli.Command{
 			Name:      "latest",
 			Usage:     "print commit metadata for space repo",
-			ArgsUsage: `<space> <repo>`,
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space",
+					Required: true,
+				},
+				&cli.StringArg{
+					Name:     "repo",
+					Required: true,
+				},
+			},
 			Flags:     []cli.Flag{},
 			Action:    runSpaceRepoLatest,
 		},
 		&cli.Command{
 			Name:      "oplog",
 			Usage:     "print space repo operations (ops)",
-			ArgsUsage: `<space> <repo>`,
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space",
+					Required: true,
+				},
+				&cli.StringArg{
+					Name:     "repo",
+					Required: true,
+				},
+			},
 			Flags: []cli.Flag{
 				&cli.StringFlag{
 					Name:  "since",
@@ -73,7 +101,12 @@ var cmdSpaceRepo = &cli.Command{
 		&cli.Command{
 			Name:      "verify",
 			Usage:     "check integrity (but not authenticity) of space repo STAR file",
-			ArgsUsage: `<star-file>`,
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "star-file",
+					Required: true,
+				},
+			},
 			Flags:     []cli.Flag{},
 			Action:    runSpaceRepoVerify,
 		},
@@ -112,14 +145,11 @@ func runSpaceRepoList(ctx context.Context, cmd *cli.Command) error {
 func runSpaceRepoExport(ctx context.Context, cmd *cli.Command) error {
 	dir := configDirectory(cmd.String("plc-host"))
 
-	if cmd.Args().Len() != 2 {
-		return fmt.Errorf("need to provide space-ref and repo-ident as arguments")
-	}
-	space, err := syntax.ParseSpaceRef(cmd.Args().First())
+	space, err := syntax.ParseSpaceRef(cmd.StringArg("space"))
 	if err != nil {
 		return err
 	}
-	username := cmd.Args().Slice()[1]
+	username := cmd.StringArg("repo")
 	if username == "" {
 		return fmt.Errorf("need to provide username as an argument")
 	}
@@ -198,14 +228,11 @@ func runSpaceRepoImport(ctx context.Context, cmd *cli.Command) error {
 func runSpaceRepoLatest(ctx context.Context, cmd *cli.Command) error {
 	dir := configDirectory(cmd.String("plc-host"))
 
-	if cmd.Args().Len() != 2 {
-		return fmt.Errorf("need to provide space-ref and repo-ident as arguments")
-	}
-	space, err := syntax.ParseSpaceRef(cmd.Args().First())
+	space, err := syntax.ParseSpaceRef(cmd.StringArg("space"))
 	if err != nil {
 		return err
 	}
-	username := cmd.Args().Slice()[1]
+	username := cmd.StringArg("repo")
 	if username == "" {
 		return fmt.Errorf("need to provide username as an argument")
 	}
@@ -243,14 +270,11 @@ func runSpaceRepoLatest(ctx context.Context, cmd *cli.Command) error {
 func runSpaceRepoOplog(ctx context.Context, cmd *cli.Command) error {
 	dir := configDirectory(cmd.String("plc-host"))
 
-	if cmd.Args().Len() != 2 {
-		return fmt.Errorf("need to provide space-ref and repo-ident as arguments")
-	}
-	space, err := syntax.ParseSpaceRef(cmd.Args().First())
+	space, err := syntax.ParseSpaceRef(cmd.StringArg("space"))
 	if err != nil {
 		return err
 	}
-	username := cmd.Args().Slice()[1]
+	username := cmd.StringArg("repo")
 	if username == "" {
 		return fmt.Errorf("need to provide username as an argument")
 	}
@@ -309,10 +333,7 @@ func runSpaceRepoOplog(ctx context.Context, cmd *cli.Command) error {
 }
 
 func runSpaceRepoVerify(ctx context.Context, cmd *cli.Command) error {
-	starPath := cmd.Args().First()
-	if starPath == "" {
-		return fmt.Errorf("need to provide path to STAR file as argument")
-	}
+	starPath := cmd.StringArg("star-file")
 	fi, err := os.Open(starPath)
 	if err != nil {
 		return fmt.Errorf("failed to open STAR file: %w", err)

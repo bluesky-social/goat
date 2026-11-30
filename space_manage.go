@@ -23,7 +23,7 @@ var cmdSpaceManage = &cli.Command{
 		&cli.Command{
 			Name:    "list",
 			Aliases: []string{"ls"},
-			Usage:   "list all space repos for current account",
+			Usage:   "list all spaces for current account",
 			Flags:   []cli.Flag{},
 			Action:  runSpaceManageList,
 		},
