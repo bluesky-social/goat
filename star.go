@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"tangled.org/bnewbold.net/cobalt/star"
+	"github.com/bluesky-social/indigo/dasl/star"
 
 	"github.com/hyphacoop/go-dasl/drisl"
 	"github.com/urfave/cli/v3"
