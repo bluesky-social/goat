@@ -375,5 +375,5 @@ lukechampine.com/blake3 v1.4.1 h1:I3Smz7gso8w4/TunLKec6K2fn+kyKtDxr/xcQEN84Wg=
 lukechampine.com/blake3 v1.4.1/go.mod h1:QFosUxmjB8mnrWFSNwKmvxHpfY72bmD2tQ0kBMM3kwo=
 pgregory.net/rapid v1.2.0 h1:keKAYRcjm+e1F0oAuU5F5+YPAWcyxNNRK2wud503Gnk=
 pgregory.net/rapid v1.2.0/go.mod h1:PY5XlDGj0+V1FCq0o192FdRhpKHGTRIWBgqjDBTrq04=
-tangled.org/bnewbold.net/cobalt v0.0.0-20261126040000-267298e1ec4e h1:Zcw414cov32qqgb+6AnwumQcWLL5xjVp9YLFFA9JSHM=
-tangled.org/bnewbold.net/cobalt v0.0.0-20261126040000-267298e1ec4e/go.mod h1:slurcjj6/1eF+bDelTfUUt0Nvz8f+f8oMVyEIal8MTY=
+tangled.org/bnewbold.net/cobalt v0.0.0-20261130034100-0c356a14641c h1:6/JHjUsm8dmbvOsbsOtIiiVlEybFPHzES/EEQVKn2tA=
+tangled.org/bnewbold.net/cobalt v0.0.0-20261130034100-0c356a14641c/go.mod h1:slurcjj6/1eF+bDelTfUUt0Nvz8f+f8oMVyEIal8MTY=
