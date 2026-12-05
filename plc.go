@@ -91,6 +91,10 @@ var cmdPLC = &cli.Command{
 					Usage: "atproto repo signing public key, in did:key format",
 				},
 				&cli.StringFlag{
+					Name:  "atproto-kem-key",
+					Usage: "atproto KEM public key, in did:key format",
+				},
+				&cli.StringFlag{
 					Name:  "pds",
 					Usage: "atproto PDS service URL",
 				},
@@ -157,6 +161,10 @@ var cmdPLC = &cli.Command{
 				&cli.StringFlag{
 					Name:  "atproto-key",
 					Usage: "atproto repo signing public key, in did:key format",
+				},
+				&cli.StringFlag{
+					Name:  "atproto-kem-key",
+					Usage: "atproto KEM public key, in did:key format",
 				},
 				&cli.StringFlag{
 					Name:  "pds",
@@ -446,6 +454,14 @@ func runPLCGenesis(ctx context.Context, cmd *cli.Command) error {
 		op.VerificationMethods["atproto"] = atprotoKey
 	}
 
+	atprotoKEMKey := cmd.String("atproto-kem-key")
+	if atprotoKey != "" {
+		if _, err := atcrypto.ParsePublicDIDKey(atprotoKEMKey); err != nil {
+			return err
+		}
+		op.VerificationMethods["atproto_kem"] = atprotoKEMKey
+	}
+
 	pds := cmd.String("pds")
 	if pds != "" {
 		parsedUrl, err := url.Parse(pds)
@@ -728,6 +744,14 @@ func runPLCUpdate(ctx context.Context, cmd *cli.Command) error {
 			return err
 		}
 		op.VerificationMethods["atproto"] = atprotoKey
+	}
+
+	atprotoKEMKey := cmd.String("atproto-kem-key")
+	if atprotoKey != "" {
+		if _, err := atcrypto.ParsePublicDIDKey(atprotoKEMKey); err != nil {
+			return err
+		}
+		op.VerificationMethods["atproto_kem"] = atprotoKEMKey
 	}
 
 	pds := cmd.String("pds")
