@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/bluesky-social/indigo/api/agnostic"
@@ -281,7 +280,12 @@ func runRecordUpdate(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	recordBytes, err := os.ReadFile(recordPath)
+	inputReader, err := getFileOrStdin(recordPath)
+	if err != nil {
+		return err
+	}
+
+	recordBytes, err := io.ReadAll(inputReader)
 	if err != nil {
 		return err
 	}
