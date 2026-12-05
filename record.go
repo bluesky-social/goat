@@ -45,6 +45,7 @@ var cmdRecord = &cli.Command{
 		},
 		&cli.Command{
 			Name:      "update",
+			Aliases:   []string{"put"},
 			Usage:     "replace existing record from JSON",
 			ArgsUsage: `<file>`,
 			Flags: []cli.Flag{

@@ -79,8 +79,9 @@ var cmdSpaceRecord = &cli.Command{
 			Action: runSpaceRecordCreate,
 		},
 		&cli.Command{
-			Name:  "update",
-			Usage: "replace existing record from JSON",
+			Name:    "update",
+			Aliases: []string{"put"},
+			Usage:   "replace existing record from JSON",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
 					Name:     "space",
