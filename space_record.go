@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/bluesky-social/indigo/api/agnostic"
 	"github.com/bluesky-social/indigo/atproto/atclient"
@@ -23,21 +22,21 @@ var cmdSpaceRecord = &cli.Command{
 	Flags: []cli.Flag{},
 	Commands: []*cli.Command{
 		&cli.Command{
-			Name:      "get",
-			Usage:     "fetch space record from the network",
+			Name:  "get",
+			Usage: "fetch space record from the network",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
 					Name:     "space-uri",
 					Required: true,
 				},
 			},
-			Flags:     []cli.Flag{},
-			Action:    runSpaceRecordGet,
+			Flags:  []cli.Flag{},
+			Action: runSpaceRecordGet,
 		},
 		&cli.Command{
-			Name:      "ls",
-			Aliases:   []string{"list"},
-			Usage:     "list all records for a space repo",
+			Name:    "list",
+			Aliases: []string{"ls"},
+			Usage:   "list all records for a space repo. 'self' is allowed for 'repo' arg.",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
 					Name:     "space",
@@ -50,15 +49,16 @@ var cmdSpaceRecord = &cli.Command{
 			},
 			Flags: []cli.Flag{
 				&cli.StringFlag{
-					Name:  "collection",
-					Usage: "only list records from a specific collection",
+					Name:    "collection",
+					Aliases: []string{"c"},
+					Usage:   "only list records from a specific collection",
 				},
 			},
 			Action: runSpaceRecordList,
 		},
 		&cli.Command{
-			Name:      "create",
-			Usage:     "create record from JSON",
+			Name:  "create",
+			Usage: "create record from JSON",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
 					Name:     "space",
@@ -79,8 +79,8 @@ var cmdSpaceRecord = &cli.Command{
 			Action: runSpaceRecordCreate,
 		},
 		&cli.Command{
-			Name:      "update",
-			Usage:     "replace existing record from JSON",
+			Name:  "update",
+			Usage: "replace existing record from JSON",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
 					Name:     "space",
@@ -102,8 +102,8 @@ var cmdSpaceRecord = &cli.Command{
 			Action: runSpaceRecordUpdate,
 		},
 		&cli.Command{
-			Name:      "delete",
-			Usage:     "delete an existing record",
+			Name:  "delete",
+			Usage: "delete an existing record",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
 					Name:     "space",
@@ -118,8 +118,8 @@ var cmdSpaceRecord = &cli.Command{
 					Required: true,
 				},
 			},
-			Flags:     []cli.Flag{},
-			Action:    runSpaceRecordDelete,
+			Flags:  []cli.Flag{},
+			Action: runSpaceRecordDelete,
 		},
 	},
 }
@@ -178,6 +178,14 @@ func runSpaceRecordList(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
+	collection := cmd.String("collection")
+	if collection != "" {
+		_, err := syntax.ParseNSID(collection)
+		if err != nil {
+			return err
+		}
+	}
+
 	client, err := loadAuthClient(ctx, cmd)
 	if err == ErrNoAuthSession {
 		return fmt.Errorf("PDS auth required, but not logged in")
@@ -212,13 +220,12 @@ func runSpaceRecordList(ctx context.Context, cmd *cli.Command) error {
 		}
 	}
 
-	// TODO: optional arg
-	collection := ""
-
+	excludeValues := true
+	limit := int64(100)
 	cursor := ""
 	for {
 		// ctx, client, collection string, cursor string, excludeValues bool, limit int64, repo string, space string
-		resp, err := agnostic.SpaceListRecords(ctx, c, collection, cursor, false, int64(100), repo.String(), space.String())
+		resp, err := agnostic.SpaceListRecords(ctx, c, collection, cursor, excludeValues, limit, repo.String(), space.String())
 		if err != nil {
 			return err
 		}
@@ -323,7 +330,12 @@ func runSpaceRecordUpdate(ctx context.Context, cmd *cli.Command) error {
 		AccountDID: *client.AccountDID,
 	}
 
-	recordBytes, err := os.ReadFile(recordPath)
+	inputReader, err := getFileOrStdin(recordPath)
+	if err != nil {
+		return err
+	}
+
+	recordBytes, err := io.ReadAll(inputReader)
 	if err != nil {
 		return err
 	}

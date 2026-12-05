@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 
+	comatproto "github.com/bluesky-social/indigo/api/atproto"
+	"github.com/bluesky-social/indigo/atproto/atclient"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/bnewbold.net/cobalt/atspace"
 
@@ -17,8 +19,8 @@ var cmdSpaceBlob = &cli.Command{
 	Flags: []cli.Flag{},
 	Commands: []*cli.Command{
 		&cli.Command{
-			Name:      "download",
-			Usage:     "download a single space blob",
+			Name:  "download",
+			Usage: "download a single space blob",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
 					Name:     "space",
@@ -47,6 +49,22 @@ var cmdSpaceBlob = &cli.Command{
 			Usage:     "upload a file (blob) to PDS",
 			ArgsUsage: `<path>`,
 			Action:    runBlobUpload,
+		},
+		&cli.Command{
+			Name:    "list",
+			Aliases: []string{"ls"},
+			Usage:   "list all public blobs for indicated account. 'self' is allowed for 'repo' arg.",
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space",
+					Required: true,
+				},
+				&cli.StringArg{
+					Name:     "repo",
+					Required: true,
+				},
+			},
+			Action: runSpaceBlobList,
 		},
 	},
 }
@@ -103,4 +121,65 @@ func runSpaceBlobDownload(ctx context.Context, cmd *cli.Command) error {
 	_, err = outFile.ReadFrom(rdr)
 
 	return err
+}
+
+func runSpaceBlobList(ctx context.Context, cmd *cli.Command) error {
+	dir := configDirectory(cmd.String("plc-host"))
+
+	space, err := syntax.ParseSpaceRef(cmd.StringArg("space"))
+	if err != nil {
+		return err
+	}
+
+	client, err := loadAuthClient(ctx, cmd)
+	if err == ErrNoAuthSession {
+		return fmt.Errorf("PDS auth required, but not logged in")
+	} else if err != nil {
+		return err
+	}
+	user := *client.AccountDID
+	var c *atclient.APIClient
+
+	username := cmd.StringArg("repo")
+	var repo syntax.DID
+	if username == "self" {
+		repo = user
+	} else {
+		ident, err := resolveIdent(ctx, cmd, username)
+		if err != nil {
+			return err
+		}
+		repo = ident.DID
+	}
+
+	if user == repo {
+		c = client
+	} else {
+		sc, err := atspace.NewSpaceClient(ctx, dir, client, space)
+		if err != nil {
+			return fmt.Errorf("establishing space session: %w", err)
+		}
+		c, _, err = sc.RepoClient(ctx, repo)
+		if err != nil {
+			return fmt.Errorf("establishing space repo client: %w", err)
+		}
+	}
+
+	limit := int64(500)
+	cursor := ""
+	for {
+		resp, err := comatproto.SpaceListBlobs(ctx, c, cursor, limit, repo.String(), space.String())
+		if err != nil {
+			return err
+		}
+		for _, cidStr := range resp.Cids {
+			fmt.Println(cidStr)
+		}
+		if resp.Cursor != nil && *resp.Cursor != "" {
+			cursor = *resp.Cursor
+		} else {
+			break
+		}
+	}
+	return nil
 }

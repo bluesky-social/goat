@@ -23,14 +23,14 @@ var cmdSpaceRepo = &cli.Command{
 	Flags: []cli.Flag{},
 	Commands: []*cli.Command{
 		&cli.Command{
-			Name:   "list",
+			Name:    "list",
 			Aliases: []string{"ls"},
-			Usage:  "list all space repos for the current account",
-			Action: runSpaceRepoList,
+			Usage:   "list all space repos for the current account",
+			Action:  runSpaceRepoList,
 		},
 		&cli.Command{
-			Name:      "export",
-			Usage:     "download space repo STAR file",
+			Name:  "export",
+			Usage: "download space repo STAR file",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
 					Name:     "space",
@@ -62,8 +62,19 @@ var cmdSpaceRepo = &cli.Command{
 			Action: runSpaceRepoImport,
 		},
 		&cli.Command{
-			Name:      "latest",
-			Usage:     "print commit metadata for space repo",
+			Name:  "clear",
+			Usage: "delete all records from a space repo for current account",
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space",
+					Required: true,
+				},
+			},
+			Action: runSpaceRepoClear,
+		},
+		&cli.Command{
+			Name:  "latest",
+			Usage: "print commit metadata for space repo",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
 					Name:     "space",
@@ -74,12 +85,12 @@ var cmdSpaceRepo = &cli.Command{
 					Required: true,
 				},
 			},
-			Flags:     []cli.Flag{},
-			Action:    runSpaceRepoLatest,
+			Flags:  []cli.Flag{},
+			Action: runSpaceRepoLatest,
 		},
 		&cli.Command{
-			Name:      "oplog",
-			Usage:     "print space repo operations (ops)",
+			Name:  "oplog",
+			Usage: "print space repo operations (ops)",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
 					Name:     "space",
@@ -99,16 +110,16 @@ var cmdSpaceRepo = &cli.Command{
 			Action: runSpaceRepoOplog,
 		},
 		&cli.Command{
-			Name:      "verify",
-			Usage:     "check integrity (but not authenticity) of space repo STAR file",
+			Name:  "verify",
+			Usage: "check integrity (but not authenticity) of space repo STAR file",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
 					Name:     "star-file",
 					Required: true,
 				},
 			},
-			Flags:     []cli.Flag{},
-			Action:    runSpaceRepoVerify,
+			Flags:  []cli.Flag{},
+			Action: runSpaceRepoVerify,
 		},
 	},
 }
@@ -218,6 +229,31 @@ func runSpaceRepoImport(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	err = comatproto.SpaceImportRepo(ctx, client, bytes.NewReader(fileBytes))
+	if err != nil {
+		return fmt.Errorf("failed to import repo: %w", err)
+	}
+
+	return nil
+}
+
+func runSpaceRepoClear(ctx context.Context, cmd *cli.Command) error {
+
+	space, err := syntax.ParseSpaceRef(cmd.StringArg("space"))
+	if err != nil {
+		return err
+	}
+
+	client, err := loadAuthClient(ctx, cmd)
+	if err == ErrNoAuthSession {
+		return fmt.Errorf("auth required, but not logged in")
+	} else if err != nil {
+		return err
+	}
+
+	_, err = comatproto.SpaceClearRecords(ctx, client, &comatproto.SpaceClearRecords_Input{
+		Space: space.String(),
+		Repo:  client.AccountDID.String(),
+	})
 	if err != nil {
 		return fmt.Errorf("failed to import repo: %w", err)
 	}

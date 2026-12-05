@@ -17,17 +17,38 @@ var cmdSpaceWriter = &cli.Command{
 	Flags: []cli.Flag{},
 	Commands: []*cli.Command{
 		&cli.Command{
-			Name:      "list",
+			Name:    "list",
 			Aliases: []string{"ls"},
-			Usage:     "list all space repos for given space",
+			Usage:   "list writer set (space repos) for given space",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
 					Name:     "space",
 					Required: true,
 				},
 			},
-			Flags:     []cli.Flag{},
-			Action:    runSpaceWriterList,
+			Flags: []cli.Flag{
+				&cli.StringFlag{
+					Name:  "since",
+					Usage: "only list writers with revision after this TID",
+				},
+			},
+			Action: runSpaceWriterList,
+		},
+		&cli.Command{
+			Name:    "remove",
+			Aliases: []string{"rm"},
+			Usage:   "remove a writer for a given space",
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space",
+					Required: true,
+				},
+				&cli.StringArg{
+					Name:     "repo",
+					Required: true,
+				},
+			},
+			Action: runSpaceWriterRemove,
 		},
 	},
 }
@@ -38,6 +59,13 @@ func runSpaceWriterList(ctx context.Context, cmd *cli.Command) error {
 	space, err := syntax.ParseSpaceRef(cmd.StringArg("space"))
 	if err != nil {
 		return err
+	}
+	since := cmd.StringArg("since")
+	if since != "" {
+		_, err := syntax.ParseTID(since)
+		if err != nil {
+			fmt.Errorf("invalid 'since' TID: %w", err)
+		}
 	}
 
 	client, err := loadAuthClient(ctx, cmd)
@@ -51,7 +79,7 @@ func runSpaceWriterList(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("establishing space session: %w", err)
 	}
 
-	cursor := ""
+	cursor := since
 	for {
 		// ctx, c, cursor string, limit int64, space string
 		resp, err := comatproto.SpaceListWriters(ctx, sc.SpaceHostClient, cursor, int64(100), space.String())
@@ -74,5 +102,35 @@ func runSpaceWriterList(ctx context.Context, cmd *cli.Command) error {
 		}
 	}
 
+	return nil
+}
+
+func runSpaceWriterRemove(ctx context.Context, cmd *cli.Command) error {
+
+	space, err := syntax.ParseSpaceRef(cmd.StringArg("space"))
+	if err != nil {
+		return err
+	}
+	did, err := syntax.ParseDID(cmd.StringArg("repo"))
+	if err != nil {
+		return err
+	}
+
+	client, err := loadAuthClient(ctx, cmd)
+	if err == ErrNoAuthSession {
+		return fmt.Errorf("PDS auth required, but not logged in")
+	} else if err != nil {
+		return err
+	}
+
+	err = comatproto.SpaceRemoveWriter(ctx, client, &comatproto.SpaceRemoveWriter_Input{
+		Space: space.String(),
+		Repo:  did.String(),
+	})
+	if err != nil {
+		return err
+	}
+
+	fmt.Println("success")
 	return nil
 }

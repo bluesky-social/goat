@@ -42,8 +42,8 @@ var cmdBlob = &cli.Command{
 			Action: runBlobExport,
 		},
 		&cli.Command{
-			Name:      "ls",
-			Aliases:   []string{"list"},
+			Name:      "list",
+			Aliases:   []string{"ls"},
 			Usage:     "list all public blobs for indicated account",
 			ArgsUsage: `<at-identifier>`,
 			Flags:     []cli.Flag{},

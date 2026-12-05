@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
+	"github.com/bluesky-social/indigo/atproto/atdata"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
 	"github.com/urfave/cli/v3"
@@ -18,13 +20,11 @@ import (
 var cmdSpaceManage = &cli.Command{
 	Name:  "manage",
 	Usage: "commands for creating and managing spaces",
-	Flags: []cli.Flag{},
 	Commands: []*cli.Command{
 		&cli.Command{
 			Name:    "list",
 			Aliases: []string{"ls"},
 			Usage:   "list all spaces for current account",
-			Flags:   []cli.Flag{},
 			Action:  runSpaceManageList,
 		},
 		&cli.Command{
@@ -39,6 +39,21 @@ var cmdSpaceManage = &cli.Command{
 			Action: runSpaceManagePolicy,
 		},
 		cmdSpaceManageCreate,
+		&cli.Command{
+			Name: "update",
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space",
+					Required: true,
+				},
+				&cli.StringArg{
+					Name:     "file-path",
+					Required: true,
+				},
+			},
+			Usage:  "update space policy from JSON",
+			Action: runSpaceManageUpdate,
+		},
 		&cli.Command{
 			Name: "delete",
 			Arguments: []cli.Argument{
@@ -88,15 +103,15 @@ var cmdSpaceManageCreate = &cli.Command{
 	Usage: "create spaces of different policy types",
 	Flags: []cli.Flag{
 		&cli.StringFlag{
-			Name:  "skey",
+			Name:    "skey",
 			Aliases: []string{"k"},
-			Usage: "space key (record-key syntax)",
+			Usage:   "space key (record-key syntax)",
 		},
 	},
 	Commands: []*cli.Command{
 		&cli.Command{
-			Name:   "personal",
-			Usage:  "create a personalspace",
+			Name:  "personal",
+			Usage: "create a personalspace",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
 					Name:     "space-type",
@@ -115,6 +130,10 @@ var cmdSpaceManageCreate = &cli.Command{
 				},
 			},
 			Flags: []cli.Flag{
+				&cli.StringSliceFlag{
+					Name:  "allowed-app",
+					Usage: "client app ID (URL) allowed in space (all apps allowed if not set)",
+				},
 				&cli.BoolFlag{
 					Name:  "public-read",
 					Usage: "anybody can read from the space",
@@ -134,6 +153,27 @@ var cmdSpaceManageCreate = &cli.Command{
 			},
 			Action: runSpaceManageCreateMember,
 		},
+		&cli.Command{
+			Name:  "managed",
+			Usage: "create a managedspace",
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space-type",
+					Required: true,
+				},
+				&cli.StringArg{
+					Name:     "service",
+					Required: true,
+				},
+			},
+			Flags: []cli.Flag{
+				&cli.BoolFlag{
+					Name:  "publish-policy",
+					Usage: "make space config visible to members",
+				},
+			},
+			Action: runSpaceManageCreateManaged,
+		},
 	},
 }
 
@@ -142,9 +182,9 @@ var cmdSpaceManageMember = &cli.Command{
 	Usage: "manage memberspace rosters",
 	Commands: []*cli.Command{
 		&cli.Command{
-			Name:   "list",
+			Name:    "list",
 			Aliases: []string{"ls"},
-			Usage:  "list members of a memberspace",
+			Usage:   "list members of a memberspace",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
 					Name:     "space",
@@ -155,7 +195,7 @@ var cmdSpaceManageMember = &cli.Command{
 		},
 		&cli.Command{
 			Name:  "add",
-			Usage: "add an account to a memberspace space",
+			Usage: "add (or update) an account to a memberspace space",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
 					Name:     "space",
@@ -166,7 +206,37 @@ var cmdSpaceManageMember = &cli.Command{
 					Required: true,
 				},
 			},
+			Flags: []cli.Flag{
+				&cli.BoolFlag{
+					Name:    "read",
+					Aliases: []string{"r"},
+					Usage:   "grant member read privileges",
+					Value:   true,
+				},
+				&cli.BoolFlag{
+					Name:    "write",
+					Aliases: []string{"w"},
+					Usage:   "grant member write privileges",
+					Value:   false,
+				},
+			},
 			Action: runSpaceManageMemberAdd,
+		},
+		&cli.Command{
+			Name:    "remove",
+			Aliases: []string{"rm"},
+			Usage:   "remove an account from a memberspace space",
+			Arguments: []cli.Argument{
+				&cli.StringArg{
+					Name:     "space",
+					Required: true,
+				},
+				&cli.StringArg{
+					Name:     "account",
+					Required: true,
+				},
+			},
+			Action: runSpaceManageMemberRemove,
 		},
 	},
 }
@@ -225,6 +295,53 @@ func runSpaceManagePolicy(ctx context.Context, cmd *cli.Command) error {
 	}
 	fmt.Println(string(b))
 
+	return nil
+}
+
+func runSpaceManageUpdate(ctx context.Context, cmd *cli.Command) error {
+
+	space, err := syntax.ParseSpaceRef(cmd.StringArg("space"))
+	if err != nil {
+		return fmt.Errorf("space-ref syntax: %w", err)
+	}
+
+	policyPath := cmd.StringArg("file-path")
+	if policyPath == "" {
+		return fmt.Errorf("need to provide file path or '-' for stdin as an argument")
+	}
+
+	client, err := loadAuthClient(ctx, cmd)
+	if err == ErrNoAuthSession {
+		return fmt.Errorf("PDS auth required, but not logged in")
+	} else if err != nil {
+		return err
+	}
+
+	inputReader, err := getFileOrStdin(policyPath)
+	if err != nil {
+		return err
+	}
+
+	policyBytes, err := io.ReadAll(inputReader)
+	if err != nil {
+		return err
+	}
+
+	policy, err := atdata.UnmarshalJSON(policyBytes)
+	if err != nil {
+		return err
+	}
+
+	body := map[string]any{
+		"space":  space,
+		"policy": policy,
+	}
+
+	if err := client.Post(ctx, syntax.NSID("com.atproto.space.updateSpace"), body, nil); err != nil {
+		return err
+	}
+
+	fmt.Println("success")
 	return nil
 }
 
@@ -304,6 +421,10 @@ func runSpaceManageCreateMember(ctx context.Context, cmd *cli.Command) error {
 		}
 		skeyArg = new(skey.String())
 	}
+	allowedApps := cmd.StringSlice("allowed-app")
+	if len(allowedApps) == 0 {
+		allowedApps = nil
+	}
 
 	client, err := loadAuthClient(ctx, cmd)
 	if err == ErrNoAuthSession {
@@ -317,11 +438,52 @@ func runSpaceManageCreateMember(ctx context.Context, cmd *cli.Command) error {
 		Skey:      skeyArg,
 		Policy: &comatproto.SpaceCreateSpace_Input_Policy{
 			MemberspacePolicy: &comatproto.MemberspacePolicy{
-				// TODO: AllowedApps
+				AllowedApps:    allowedApps,
 				PublicRead:     new(cmd.Bool("public-read")),
 				PublicWrite:    new(cmd.Bool("public-write")),
 				PublishPolicy:  new(cmd.Bool("publish-policy")),
 				PublishMembers: new(cmd.Bool("publish-members")),
+			},
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	fmt.Println("success")
+	return nil
+}
+
+func runSpaceManageCreateManaged(ctx context.Context, cmd *cli.Command) error {
+
+	spaceType, err := syntax.ParseNSID(cmd.StringArg("space-type"))
+	if err != nil {
+		return fmt.Errorf("space-type syntax: %w", err)
+	}
+	var skeyArg *string
+	if cmd.IsSet("skey") {
+		skey, err := syntax.ParseRecordKey(cmd.String("skey"))
+		if err != nil {
+			return fmt.Errorf("space-key syntax: %w", err)
+		}
+		skeyArg = new(skey.String())
+	}
+	service := cmd.StringArg("service")
+
+	client, err := loadAuthClient(ctx, cmd)
+	if err == ErrNoAuthSession {
+		return fmt.Errorf("PDS auth required, but not logged in")
+	} else if err != nil {
+		return err
+	}
+
+	_, err = comatproto.SpaceCreateSpace(ctx, client, &comatproto.SpaceCreateSpace_Input{
+		SpaceType: spaceType.String(),
+		Skey:      skeyArg,
+		Policy: &comatproto.SpaceCreateSpace_Input_Policy{
+			ManagedspacePolicy: &comatproto.ManagedspacePolicy{
+				ManagingApp:   service,
+				PublishPolicy: new(cmd.Bool("publish-policy")),
 			},
 		},
 	})
@@ -389,10 +551,9 @@ func runSpaceManageMemberAdd(ctx context.Context, cmd *cli.Command) error {
 		Space: space.String(),
 		Members: []*comatproto.MemberspaceDefs_Member{
 			&comatproto.MemberspaceDefs_Member{
-				Did: did.String(),
-				// TODO: configurable
-				Read:  true,
-				Write: true,
+				Did:   did.String(),
+				Read:  cmd.Bool("read"),
+				Write: cmd.Bool("write"),
 			},
 		},
 	})
