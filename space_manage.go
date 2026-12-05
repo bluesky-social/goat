@@ -67,7 +67,7 @@ var cmdSpaceManage = &cli.Command{
 		},
 		cmdSpaceManageMember,
 		&cli.Command{
-			Name: "export",
+			Name: "export-meta",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
 					Name:     "space",
@@ -85,7 +85,7 @@ var cmdSpaceManage = &cli.Command{
 			Action: runSpaceManageExport,
 		},
 		&cli.Command{
-			Name:  "import",
+			Name:  "import-meta",
 			Usage: "upload space meta STAR file (eg, for migration)",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
