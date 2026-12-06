@@ -40,6 +40,10 @@ var cmdSpaceAccess = &cli.Command{
 					Name:  "notify-token",
 					Usage: "opaque bearer token for notifications",
 				},
+				&cli.BoolFlag{
+					Name:  "public",
+					Usage: "fetch as a public space (no delegation token) even if session available",
+				},
 			},
 			Action: runSpaceAccessCredential,
 		},
@@ -81,21 +85,21 @@ func runSpaceAccessCredential(ctx context.Context, cmd *cli.Command) error {
 		}
 	}
 
-	// TODO: delegation token and auth is optional
-	client, err := loadAuthClient(ctx, cmd)
-	if err == ErrNoAuthSession {
-		return fmt.Errorf("PDS auth required, but not logged in")
-	} else if err != nil {
-		return err
-	}
-
-	tokResp, err := comatproto.SpaceGetDelegationToken(ctx, client, space.String())
+	pdsClient, err := maybePDSClient(ctx, cmd)
 	if err != nil {
 		return err
 	}
-	delegationToken := tokResp.Token
 
-	// configure separate space host client
+	var delegationToken *string
+	if pdsClient != nil {
+		tokResp, err := comatproto.SpaceGetDelegationToken(ctx, pdsClient, space.String())
+		if err != nil {
+			return err
+		}
+		delegationToken = &tokResp.Token
+	}
+
+	// configure space host client
 	ident, err := dir.LookupDID(ctx, space.SpaceAuthority())
 	if err != nil {
 		return err
@@ -109,7 +113,7 @@ func runSpaceAccessCredential(ctx context.Context, cmd *cli.Command) error {
 
 	resp, err := comatproto.SpaceAuthorizeSpaceSync(ctx, shostc, &comatproto.SpaceAuthorizeSpaceSync_Input{
 		Space:           space.String(),
-		DelegationToken: new(delegationToken),
+		DelegationToken: delegationToken,
 		CredentialKey:   didkey,
 		Notify:          notify,
 	})

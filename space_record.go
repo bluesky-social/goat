@@ -30,7 +30,12 @@ var cmdSpaceRecord = &cli.Command{
 					Required: true,
 				},
 			},
-			Flags:  []cli.Flag{},
+			Flags: []cli.Flag{
+				&cli.BoolFlag{
+					Name:  "public",
+					Usage: "fetch as a public space (no delegation token) even if session available",
+				},
+			},
 			Action: runSpaceRecordGet,
 		},
 		&cli.Command{
@@ -56,6 +61,10 @@ var cmdSpaceRecord = &cli.Command{
 				&cli.BoolFlag{
 					Name:  "json",
 					Usage: "output as JSON lines (not table)",
+				},
+				&cli.BoolFlag{
+					Name:  "public",
+					Usage: "fetch as a public space (no delegation token) even if session available",
 				},
 			},
 			Action: runSpaceRecordList,
@@ -137,26 +146,26 @@ func runSpaceRecordGet(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("not a valid space URI: %v", err)
 	}
 
-	client, err := loadAuthClient(ctx, cmd)
-	if err == ErrNoAuthSession {
-		return fmt.Errorf("PDS auth required, but not logged in")
-	} else if err != nil {
+	pdsClient, err := maybePDSClient(ctx, cmd)
+	if err != nil {
 		return err
 	}
-	user := *client.AccountDID
 
 	var record *json.RawMessage
-	if user == suri.Repo() {
-		pc := pdsclient.PDSClient{
-			APIClient:  client,
-			AccountDID: user,
-		}
-		record, _, err = pc.GetSpaceRecord(ctx, suri.SpaceRef(), suri.Collection(), suri.RecordKey())
+	if pdsClient != nil && pdsClient.AccountDID == suri.Repo() {
+		record, _, err = pdsClient.GetSpaceRecord(ctx, suri.SpaceRef(), suri.Collection(), suri.RecordKey())
 		if err != nil {
 			return err
 		}
 	} else {
-		sc, err := atspace.NewSpaceClient(ctx, dir, client, suri.SpaceRef())
+		opts := []atspace.SpaceClientOption{
+			atspace.WithDirectory(dir),
+			atspace.WithUserAgent(userAgentString()),
+		}
+		if pdsClient != nil {
+			opts = append(opts, atspace.WithAccount(pdsClient.APIClient))
+		}
+		sc, err := atspace.NewSpaceClient(ctx, suri.SpaceRef(), opts...)
 		if err != nil {
 			return fmt.Errorf("establishing space session: %w", err)
 		}
@@ -166,13 +175,7 @@ func runSpaceRecordGet(ctx context.Context, cmd *cli.Command) error {
 		}
 	}
 
-	b, err := json.MarshalIndent(record, "", "  ")
-	if err != nil {
-		return err
-	}
-
-	fmt.Println(string(b))
-	return nil
+	return printPrettyJSON(record)
 }
 
 func runSpaceRecordList(ctx context.Context, cmd *cli.Command) error {
@@ -182,7 +185,6 @@ func runSpaceRecordList(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
-
 	collection := cmd.String("collection")
 	if collection != "" {
 		_, err := syntax.ParseNSID(collection)
@@ -190,20 +192,19 @@ func runSpaceRecordList(ctx context.Context, cmd *cli.Command) error {
 			return err
 		}
 	}
+	username := cmd.StringArg("repo")
 
-	client, err := loadAuthClient(ctx, cmd)
-	if err == ErrNoAuthSession {
-		return fmt.Errorf("PDS auth required, but not logged in")
-	} else if err != nil {
+	pdsClient, err := maybePDSClient(ctx, cmd)
+	if err != nil {
 		return err
 	}
-	user := *client.AccountDID
-	var c *atclient.APIClient
 
-	username := cmd.StringArg("repo")
 	var repo syntax.DID
 	if username == "self" {
-		repo = user
+		if pdsClient == nil {
+			return fmt.Errorf("use of 'self' requires auth session")
+		}
+		repo = pdsClient.AccountDID
 	} else {
 		ident, err := resolveIdent(ctx, cmd, username)
 		if err != nil {
@@ -212,14 +213,23 @@ func runSpaceRecordList(ctx context.Context, cmd *cli.Command) error {
 		repo = ident.DID
 	}
 
-	if user == repo {
-		c = client
+	var client *atclient.APIClient
+	if pdsClient != nil && pdsClient.AccountDID == repo {
+		client = pdsClient.APIClient
 	} else {
-		sc, err := atspace.NewSpaceClient(ctx, dir, client, space)
+		opts := []atspace.SpaceClientOption{
+			atspace.WithDirectory(dir),
+			atspace.WithUserAgent(userAgentString()),
+		}
+		if pdsClient != nil {
+			opts = append(opts, atspace.WithAccount(pdsClient.APIClient))
+		}
+
+		sc, err := atspace.NewSpaceClient(ctx, space, opts...)
 		if err != nil {
 			return fmt.Errorf("establishing space session: %w", err)
 		}
-		c, _, err = sc.RepoClient(ctx, repo)
+		client, _, err = sc.RepoClient(ctx, repo)
 		if err != nil {
 			return fmt.Errorf("establishing space repo client: %w", err)
 		}
@@ -230,7 +240,7 @@ func runSpaceRecordList(ctx context.Context, cmd *cli.Command) error {
 	cursor := ""
 	for {
 		// ctx, client, collection string, cursor string, excludeValues bool, limit int64, repo string, space string
-		resp, err := agnostic.SpaceListRecords(ctx, c, collection, cursor, excludeValues, limit, repo.String(), space.String())
+		resp, err := agnostic.SpaceListRecords(ctx, client, collection, cursor, excludeValues, limit, repo.String(), space.String())
 		if err != nil {
 			return err
 		}

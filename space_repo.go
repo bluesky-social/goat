@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -53,6 +52,10 @@ var cmdSpaceRepo = &cli.Command{
 					Aliases: []string{"o"},
 					Usage:   "file path for STAR download",
 				},
+				&cli.BoolFlag{
+					Name:  "public",
+					Usage: "fetch as a public space (no delegation token) even if session available",
+				},
 			},
 			Action: runSpaceRepoExport,
 		},
@@ -91,7 +94,12 @@ var cmdSpaceRepo = &cli.Command{
 					Required: true,
 				},
 			},
-			Flags:  []cli.Flag{},
+			Flags: []cli.Flag{
+				&cli.BoolFlag{
+					Name:  "public",
+					Usage: "fetch as a public space (no delegation token) even if session available",
+				},
+			},
 			Action: runSpaceRepoLatest,
 		},
 		&cli.Command{
@@ -115,6 +123,10 @@ var cmdSpaceRepo = &cli.Command{
 				&cli.BoolFlag{
 					Name:  "json",
 					Usage: "output as JSON lines (not table)",
+				},
+				&cli.BoolFlag{
+					Name:  "public",
+					Usage: "fetch as a public space (no delegation token) even if session available",
 				},
 			},
 			Action: runSpaceRepoOplog,
@@ -189,13 +201,18 @@ func runSpaceRepoExport(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	client, err := loadAuthClient(ctx, cmd)
-	if err == ErrNoAuthSession {
-		return fmt.Errorf("PDS auth required, but not logged in")
-	} else if err != nil {
+	pdsClient, err := maybePDSClient(ctx, cmd)
+	if err != nil {
 		return err
 	}
-	sc, err := atspace.NewSpaceClient(ctx, dir, client, space)
+	opts := []atspace.SpaceClientOption{
+		atspace.WithDirectory(dir),
+		atspace.WithUserAgent(userAgentString()),
+	}
+	if pdsClient != nil {
+		opts = append(opts, atspace.WithAccount(pdsClient.APIClient))
+	}
+	sc, err := atspace.NewSpaceClient(ctx, space, opts...)
 	if err != nil {
 		return fmt.Errorf("establishing space session: %w", err)
 	}
@@ -297,13 +314,18 @@ func runSpaceRepoLatest(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	client, err := loadAuthClient(ctx, cmd)
-	if err == ErrNoAuthSession {
-		return fmt.Errorf("PDS auth required, but not logged in")
-	} else if err != nil {
+	pdsClient, err := maybePDSClient(ctx, cmd)
+	if err != nil {
 		return err
 	}
-	sc, err := atspace.NewSpaceClient(ctx, dir, client, space)
+	opts := []atspace.SpaceClientOption{
+		atspace.WithDirectory(dir),
+		atspace.WithUserAgent(userAgentString()),
+	}
+	if pdsClient != nil {
+		opts = append(opts, atspace.WithAccount(pdsClient.APIClient))
+	}
+	sc, err := atspace.NewSpaceClient(ctx, space, opts...)
 	if err != nil {
 		return fmt.Errorf("establishing space session: %w", err)
 	}
@@ -314,13 +336,7 @@ func runSpaceRepoLatest(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	// TODO: handle byte encoding as atdata correctly?
-	b, err := json.MarshalIndent(commit, "", "  ")
-	if err != nil {
-		return err
-	}
-
-	fmt.Println(string(b))
-	return nil
+	return printPrettyJSON(commit)
 }
 
 func runSpaceRepoOplog(ctx context.Context, cmd *cli.Command) error {
@@ -348,20 +364,24 @@ func runSpaceRepoOplog(ctx context.Context, cmd *cli.Command) error {
 		}
 	}
 
-	client, err := loadAuthClient(ctx, cmd)
-	if err == ErrNoAuthSession {
-		return fmt.Errorf("PDS auth required, but not logged in")
-	} else if err != nil {
+	pdsClient, err := maybePDSClient(ctx, cmd)
+	if err != nil {
 		return err
 	}
-	sc, err := atspace.NewSpaceClient(ctx, dir, client, space)
+	opts := []atspace.SpaceClientOption{
+		atspace.WithDirectory(dir),
+		atspace.WithUserAgent(userAgentString()),
+	}
+	if pdsClient != nil {
+		opts = append(opts, atspace.WithAccount(pdsClient.APIClient))
+	}
+	sc, err := atspace.NewSpaceClient(ctx, space, opts...)
 	if err != nil {
 		return fmt.Errorf("establishing space session: %w", err)
 	}
 
 	cursor := ""
 	for {
-
 		_, entries, next, err := sc.ListSpaceRepoOps(ctx, ident.DID, since, cursor)
 		if err != nil {
 			return err

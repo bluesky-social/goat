@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -307,13 +306,7 @@ func runSpaceManagePolicy(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	b, err := json.MarshalIndent(&resp.Policy, "", "  ")
-	if err != nil {
-		return err
-	}
-	fmt.Println(string(b))
-
-	return nil
+	return printPrettyJSON(&resp.Policy)
 }
 
 func runSpaceManageUpdate(ctx context.Context, cmd *cli.Command) error {

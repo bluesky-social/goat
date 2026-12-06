@@ -13,6 +13,7 @@ import (
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/atproto/atclient"
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"tangled.org/bnewbold.net/cobalt/pdsclient"
 
 	"github.com/adrg/xdg"
 	"github.com/urfave/cli/v3"
@@ -155,6 +156,24 @@ func loadAuthClient(ctx context.Context, cmd *cli.Command) (*atclient.APIClient,
 	}
 	authRefreshCallback(ctx, passAuth.Session)
 	return client, nil
+}
+
+// Variant of loadAuthClient which *might* load an auth session and return a PDSClient based on it, might return an error, or might return (nil, nil).
+//
+// Checks if the '--public' flag has been passed.
+func maybePDSClient(ctx context.Context, cmd *cli.Command) (*pdsclient.PDSClient, error) {
+	if cmd.Bool("public") {
+		return nil, nil
+	}
+	client, err := loadAuthClient(ctx, cmd)
+	if err == ErrNoAuthSession {
+		return nil, nil
+	}
+	pc := pdsclient.PDSClient{
+		APIClient:  client,
+		AccountDID: *client.AccountDID,
+	}
+	return &pc, nil
 }
 
 func wipeAuthSession() error {

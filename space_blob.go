@@ -41,6 +41,10 @@ var cmdSpaceBlob = &cli.Command{
 					Aliases: []string{"o"},
 					Usage:   "file path to store blob at",
 				},
+				&cli.BoolFlag{
+					Name:  "public",
+					Usage: "fetch as a public space (no delegation token) even if session available",
+				},
 			},
 			Action: runSpaceBlobDownload,
 		},
@@ -64,6 +68,12 @@ var cmdSpaceBlob = &cli.Command{
 					Required: true,
 				},
 			},
+			Flags: []cli.Flag{
+				&cli.BoolFlag{
+					Name:  "public",
+					Usage: "fetch as a public space (no delegation token) even if session available",
+				},
+			},
 			Action: runSpaceBlobList,
 		},
 	},
@@ -85,14 +95,18 @@ func runSpaceBlobDownload(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	client, err := loadAuthClient(ctx, cmd)
-	if err == ErrNoAuthSession {
-		return fmt.Errorf("PDS auth required, but not logged in")
-	} else if err != nil {
+	pdsClient, err := maybePDSClient(ctx, cmd)
+	if err != nil {
 		return err
 	}
-
-	sc, err := atspace.NewSpaceClient(ctx, dir, client, space)
+	opts := []atspace.SpaceClientOption{
+		atspace.WithDirectory(dir),
+		atspace.WithUserAgent(userAgentString()),
+	}
+	if pdsClient != nil {
+		opts = append(opts, atspace.WithAccount(pdsClient.APIClient))
+	}
+	sc, err := atspace.NewSpaceClient(ctx, space, opts...)
 	if err != nil {
 		return fmt.Errorf("establishing space session: %w", err)
 	}
@@ -131,19 +145,18 @@ func runSpaceBlobList(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	client, err := loadAuthClient(ctx, cmd)
-	if err == ErrNoAuthSession {
-		return fmt.Errorf("PDS auth required, but not logged in")
-	} else if err != nil {
+	pdsClient, err := maybePDSClient(ctx, cmd)
+	if err != nil {
 		return err
 	}
-	user := *client.AccountDID
-	var c *atclient.APIClient
 
 	username := cmd.StringArg("repo")
 	var repo syntax.DID
 	if username == "self" {
-		repo = user
+		if pdsClient == nil {
+			return fmt.Errorf("use of 'self' requires auth session")
+		}
+		repo = pdsClient.AccountDID
 	} else {
 		ident, err := resolveIdent(ctx, cmd, username)
 		if err != nil {
@@ -152,14 +165,22 @@ func runSpaceBlobList(ctx context.Context, cmd *cli.Command) error {
 		repo = ident.DID
 	}
 
-	if user == repo {
-		c = client
+	var client *atclient.APIClient
+	if pdsClient != nil && pdsClient.AccountDID == repo {
+		client = pdsClient.APIClient
 	} else {
-		sc, err := atspace.NewSpaceClient(ctx, dir, client, space)
+		opts := []atspace.SpaceClientOption{
+			atspace.WithDirectory(dir),
+			atspace.WithUserAgent(userAgentString()),
+		}
+		if pdsClient != nil {
+			opts = append(opts, atspace.WithAccount(pdsClient.APIClient))
+		}
+		sc, err := atspace.NewSpaceClient(ctx, space, opts...)
 		if err != nil {
 			return fmt.Errorf("establishing space session: %w", err)
 		}
-		c, _, err = sc.RepoClient(ctx, repo)
+		client, _, err = sc.RepoClient(ctx, repo)
 		if err != nil {
 			return fmt.Errorf("establishing space repo client: %w", err)
 		}
@@ -168,7 +189,7 @@ func runSpaceBlobList(ctx context.Context, cmd *cli.Command) error {
 	limit := int64(500)
 	cursor := ""
 	for {
-		resp, err := comatproto.SpaceListBlobs(ctx, c, cursor, limit, repo.String(), space.String())
+		resp, err := comatproto.SpaceListBlobs(ctx, client, cursor, limit, repo.String(), space.String())
 		if err != nil {
 			return err
 		}

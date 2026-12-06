@@ -35,6 +35,10 @@ var cmdSpaceWriters = &cli.Command{
 					Name:  "json",
 					Usage: "output as JSON lines (not table)",
 				},
+				&cli.BoolFlag{
+					Name:  "public",
+					Usage: "fetch as a public space (no delegation token) even if session available",
+				},
 			},
 			Action: runSpaceWritersList,
 		},
@@ -72,13 +76,18 @@ func runSpaceWritersList(ctx context.Context, cmd *cli.Command) error {
 		}
 	}
 
-	client, err := loadAuthClient(ctx, cmd)
-	if err == ErrNoAuthSession {
-		return fmt.Errorf("PDS auth required, but not logged in")
-	} else if err != nil {
+	pdsClient, err := maybePDSClient(ctx, cmd)
+	if err != nil {
 		return err
 	}
-	sc, err := atspace.NewSpaceClient(ctx, dir, client, space)
+	opts := []atspace.SpaceClientOption{
+		atspace.WithDirectory(dir),
+		atspace.WithUserAgent(userAgentString()),
+	}
+	if pdsClient != nil {
+		opts = append(opts, atspace.WithAccount(pdsClient.APIClient))
+	}
+	sc, err := atspace.NewSpaceClient(ctx, space, opts...)
 	if err != nil {
 		return fmt.Errorf("establishing space session: %w", err)
 	}
