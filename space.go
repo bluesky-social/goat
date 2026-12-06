@@ -11,7 +11,7 @@ var cmdSpace = &cli.Command{
 		cmdSpaceRecord,
 		cmdSpaceRepo,
 		cmdSpaceBlob,
-		cmdSpaceWriter,
+		cmdSpaceWriters,
 		cmdSpaceManage,
 	},
 }

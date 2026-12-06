@@ -11,8 +11,8 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-var cmdSpaceWriter = &cli.Command{
-	Name:  "writer",
+var cmdSpaceWriters = &cli.Command{
+	Name:  "writers",
 	Usage: "commands for space writer set",
 	Flags: []cli.Flag{},
 	Commands: []*cli.Command{
@@ -32,7 +32,7 @@ var cmdSpaceWriter = &cli.Command{
 					Usage: "only list writers with revision after this TID",
 				},
 			},
-			Action: runSpaceWriterList,
+			Action: runSpaceWritersList,
 		},
 		&cli.Command{
 			Name:    "remove",
@@ -48,12 +48,12 @@ var cmdSpaceWriter = &cli.Command{
 					Required: true,
 				},
 			},
-			Action: runSpaceWriterRemove,
+			Action: runSpaceWritersRemove,
 		},
 	},
 }
 
-func runSpaceWriterList(ctx context.Context, cmd *cli.Command) error {
+func runSpaceWritersList(ctx context.Context, cmd *cli.Command) error {
 	dir := configDirectory(cmd.String("plc-host"))
 
 	space, err := syntax.ParseSpaceRef(cmd.StringArg("space"))
@@ -105,7 +105,7 @@ func runSpaceWriterList(ctx context.Context, cmd *cli.Command) error {
 	return nil
 }
 
-func runSpaceWriterRemove(ctx context.Context, cmd *cli.Command) error {
+func runSpaceWritersRemove(ctx context.Context, cmd *cli.Command) error {
 
 	space, err := syntax.ParseSpaceRef(cmd.StringArg("space"))
 	if err != nil {
