@@ -13,5 +13,6 @@ var cmdSpace = &cli.Command{
 		cmdSpaceBlob,
 		cmdSpaceWriters,
 		cmdSpaceManage,
+		cmdSpaceLabel,
 	},
 }
