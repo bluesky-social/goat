@@ -56,6 +56,7 @@ signs:
   - artifacts: checksum
 
 release:
+  prerelease: auto
   footer: >-
 
     ---
