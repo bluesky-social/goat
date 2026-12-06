@@ -150,11 +150,11 @@ var cmdSpaceManageCreate = &cli.Command{
 				},
 				&cli.BoolFlag{
 					Name:  "publish-policy",
-					Usage: "make space config visible to members",
+					Usage: "make space config visible to readers",
 				},
 				&cli.BoolFlag{
 					Name:  "publish-members",
-					Usage: "make space membership list visible to members",
+					Usage: "make space membership list visible to readers",
 				},
 			},
 			Action: runSpaceManageCreateMember,
@@ -175,7 +175,7 @@ var cmdSpaceManageCreate = &cli.Command{
 			Flags: []cli.Flag{
 				&cli.BoolFlag{
 					Name:  "publish-policy",
-					Usage: "make space config visible to members",
+					Usage: "make space config visible to readers",
 				},
 			},
 			Action: runSpaceManageCreateManaged,
@@ -197,6 +197,12 @@ var cmdSpaceManageMember = &cli.Command{
 					Required: true,
 				},
 			},
+			Flags: []cli.Flag{
+				&cli.BoolFlag{
+					Name:  "json",
+					Usage: "output as JSON lines (not table)",
+				},
+			},
 			Action: runSpaceManageMemberList,
 		},
 		&cli.Command{
@@ -213,13 +219,13 @@ var cmdSpaceManageMember = &cli.Command{
 				},
 			},
 			Flags: []cli.Flag{
-				&cli.BoolFlag{
+				&cli.BoolWithInverseFlag{
 					Name:    "read",
 					Aliases: []string{"r"},
 					Usage:   "grant member read privileges",
 					Value:   true,
 				},
-				&cli.BoolFlag{
+				&cli.BoolWithInverseFlag{
 					Name:    "write",
 					Aliases: []string{"w"},
 					Usage:   "grant member write privileges",
@@ -264,7 +270,13 @@ func runSpaceManageList(ctx context.Context, cmd *cli.Command) error {
 			return err
 		}
 		for _, sp := range resp.Spaces {
-			fmt.Println(sp.Space)
+			if cmd.Bool("json") {
+				if err := printLineJSON(sp); err != nil {
+					return err
+				}
+			} else {
+				fmt.Println(sp.Space)
+			}
 		}
 		if resp.Cursor != nil && *resp.Cursor != "" {
 			cursor = *resp.Cursor
@@ -525,7 +537,7 @@ func runSpaceManageMemberList(ctx context.Context, cmd *cli.Command) error {
 		for _, mem := range resp.Members {
 			if cmd.Bool("json") {
 				if err := printLineJSON(mem); err != nil {
-					return nil
+					return err
 				}
 			} else {
 				fmt.Printf("%s\t%t\t%t\n", mem.Did, mem.Read, mem.Write)
@@ -547,7 +559,7 @@ func runSpaceManageMemberAdd(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	did, err := syntax.ParseDID(cmd.StringArg("account"))
+	did, err := resolveToDID(ctx, cmd, cmd.StringArg("account"))
 	if err != nil {
 		return err
 	}
@@ -583,7 +595,7 @@ func runSpaceManageMemberRemove(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	did, err := syntax.ParseDID(cmd.StringArg("account"))
+	did, err := resolveToDID(ctx, cmd, cmd.StringArg("account"))
 	if err != nil {
 		return err
 	}

@@ -18,8 +18,9 @@ var cmdSpaceAccess = &cli.Command{
 	Flags: []cli.Flag{},
 	Commands: []*cli.Command{
 		&cli.Command{
-			Name:  "credential",
-			Usage: "fetch space credential",
+			Name:        "credential",
+			Usage:       "fetch space credential",
+			Description: "The returned credential is only actually usable with a HTTP message signatures with a session key (which can be passed with --credential-pubkey).",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
 					Name:     "space",
@@ -28,12 +29,12 @@ var cmdSpaceAccess = &cli.Command{
 			},
 			Flags: []cli.Flag{
 				&cli.StringFlag{
-					Name:  "session-pubkey",
+					Name:  "credential-pubkey",
 					Usage: "session key as did:key (otherwise ephemeral is generated)",
 				},
 				&cli.StringFlag{
 					Name:  "notify-svc",
-					Usage: "service to register for notifications, as DID#frag syntax",
+					Usage: "service to register for notifications, as URL syntax",
 				},
 				&cli.StringFlag{
 					Name:  "notify-token",
@@ -64,7 +65,7 @@ func runSpaceAccessCredential(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	didkey := cmd.String("session-pubkey")
+	didkey := cmd.String("credential-pubkey")
 	if didkey == "" {
 		didkey, err = ephemeralPublicKey()
 		if err != nil {
@@ -104,6 +105,7 @@ func runSpaceAccessCredential(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("space authority has no space host endpoint registered")
 	}
 	shostc := atclient.NewAPIClient(shost)
+	shostc.Headers.Set("User-Agent", userAgentString())
 
 	resp, err := comatproto.SpaceAuthorizeSpaceSync(ctx, shostc, &comatproto.SpaceAuthorizeSpaceSync_Input{
 		Space:           space.String(),

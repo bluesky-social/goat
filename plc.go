@@ -455,7 +455,7 @@ func runPLCGenesis(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	atprotoKEMKey := cmd.String("atproto-kem-key")
-	if atprotoKey != "" {
+	if atprotoKEMKey != "" {
 		if _, err := atcrypto.ParsePublicDIDKey(atprotoKEMKey); err != nil {
 			return err
 		}
@@ -747,7 +747,7 @@ func runPLCUpdate(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	atprotoKEMKey := cmd.String("atproto-kem-key")
-	if atprotoKey != "" {
+	if atprotoKEMKey != "" {
 		if _, err := atcrypto.ParsePublicDIDKey(atprotoKEMKey); err != nil {
 			return err
 		}

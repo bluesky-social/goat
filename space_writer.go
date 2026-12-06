@@ -64,11 +64,11 @@ func runSpaceWritersList(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	since := cmd.StringArg("since")
+	since := cmd.String("since")
 	if since != "" {
 		_, err := syntax.ParseTID(since)
 		if err != nil {
-			fmt.Errorf("invalid 'since' TID: %w", err)
+			return fmt.Errorf("invalid 'since' TID: %w", err)
 		}
 	}
 
@@ -95,7 +95,7 @@ func runSpaceWritersList(ctx context.Context, cmd *cli.Command) error {
 				repo := entry.SpaceDefs_RepoRemoved
 				if cmd.Bool("json") {
 					if err := printLineJSON(repo); err != nil {
-						return nil
+						return err
 					}
 				} else {
 					fmt.Printf("%s\t%s\t-\t-\n", repo.Repo, repo.SpaceRev)
@@ -104,7 +104,7 @@ func runSpaceWritersList(ctx context.Context, cmd *cli.Command) error {
 				repo := entry.SpaceDefs_RepoWrite
 				if cmd.Bool("json") {
 					if err := printLineJSON(repo); err != nil {
-						return nil
+						return err
 					}
 				} else {
 					fmt.Printf("%s\t%s\t%s\t%x\n", repo.Repo, repo.SpaceRev, repo.RepoRev, repo.Data)
@@ -127,7 +127,7 @@ func runSpaceWritersRemove(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	did, err := syntax.ParseDID(cmd.StringArg("repo"))
+	did, err := resolveToDID(ctx, cmd, cmd.StringArg("repo"))
 	if err != nil {
 		return err
 	}

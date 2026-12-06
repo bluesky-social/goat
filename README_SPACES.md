@@ -1,7 +1,7 @@
 
-# Spaces
+# Spaces README
 
-The `bnewbold/spaces` branch of `goat` includes early atproto spaces support. Here are the rough commands I'm thinking of:
+Here are the initial `goat space` commands:
 
 ```
 goat space record ...
@@ -25,7 +25,7 @@ goat space blob ...
    upload    upload a file (blob) to PDS
    list      upload a file (blob) to PDS
 
-goat space writer ...
+goat space writers ...
    list  list all space repos for given space
    remove
 
@@ -39,17 +39,14 @@ goat space manage ...
    import    upload space meta STAR file (eg, for migration)
 ```
 
-This all currently uses full password auth, which grants full access to all space data for the current account. It uses a basic space client SDK from my `cobalt` go repo, which is still a work-in-progress.
+This all currently uses full password auth, which grants full access to all space data for the current account. It uses a basic space client SDK from the `cobalt` go repo, which is still a work-in-progress.
 
-Currently all space access requires a logged-in account, but the plan is to support "public spaces" (which don't require a delegation token).
-
-One of the challenges is to maintain the distinction between a space repo and an overall space, especially when they are both current account. For example, maybe it should be `goat space manage export-meta <space>` to differentiate from repo export better.
+One of the challenges is to maintain the distinction between a space repo and an overall space, especially when they are both current account.
 
 Another challenge is where to put policy-specific configuration commands, like configuring "memberspace" members separately from atmospheric group (atgrp.org) members.
 
 Some bits I haven't worked in yet:
 - bulk exporting all space data (repos and blobs), either for current account or a given space
-- `#atproto_kem` key support
 - automated account migration (`goat account migrate`)
 
 ## Workings with Spaces
@@ -131,7 +128,7 @@ EOF
 List the writers of the space, printing the repo account DID, space rev, repo rev, and repo data version (hash):
 
 ```
-$ goat space writer ls at:space/did:plc:735r43lcgemuv2woqpvx3lso/dev.atbin.space/one
+$ goat space writers ls at:space/did:plc:735r43lcgemuv2woqpvx3lso/dev.atbin.space/one
 did:plc:735r43lcgemuv2woqpvx3lso	3n3j6jts4ib2i	3n3j6jsytvb2i	3ca6591db5c01a6fbebb4bb4901e6e590b0a2f2c1e9545081e240e5b00dbf3a6
 ```
 
@@ -147,7 +144,7 @@ $ goat star cat repo.star
 Similarly, export the overall space configuration as a STAR "meta" file:
 
 ```
-$ goat space manage export at:space/did:plc:735r43lcgemuv2woqpvx3lso/dev.atbin.space/one -o meta.star
+$ goat space manage export-meta at:space/did:plc:735r43lcgemuv2woqpvx3lso/dev.atbin.space/one -o meta.star
 
 $ goat star meta meta.star
 {

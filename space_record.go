@@ -237,7 +237,7 @@ func runSpaceRecordList(ctx context.Context, cmd *cli.Command) error {
 		for _, rec := range resp.Records {
 			if cmd.Bool("json") {
 				if err := printLineJSON(rec); err != nil {
-					return nil
+					return err
 				}
 			} else {
 				fmt.Printf("%s\t%s\t%s\n", rec.Collection, rec.Rkey, rec.Cid)

@@ -112,6 +112,10 @@ var cmdSpaceRepo = &cli.Command{
 					Name:  "since",
 					Usage: "revision (TID) to show ops since",
 				},
+				&cli.BoolFlag{
+					Name:  "json",
+					Usage: "output as JSON lines (not table)",
+				},
 			},
 			Action: runSpaceRepoOplog,
 		},
@@ -149,7 +153,7 @@ func runSpaceRepoList(ctx context.Context, cmd *cli.Command) error {
 		for _, entry := range resp.Spaces {
 			if cmd.Bool("json") {
 				if err := printLineJSON(entry); err != nil {
-					return nil
+					return err
 				}
 			} else {
 				if entry.RepoRev != nil {
@@ -271,7 +275,7 @@ func runSpaceRepoClear(ctx context.Context, cmd *cli.Command) error {
 		Repo:  client.AccountDID.String(),
 	})
 	if err != nil {
-		return fmt.Errorf("failed to import repo: %w", err)
+		return fmt.Errorf("failed to clear repo records: %w", err)
 	}
 
 	return nil
@@ -375,7 +379,7 @@ func runSpaceRepoOplog(ctx context.Context, cmd *cli.Command) error {
 			}
 			if cmd.Bool("json") {
 				if err := printLineJSON(op); err != nil {
-					return nil
+					return err
 				}
 			} else {
 				fmt.Printf("%s\t%s/%s\t%v\t%v\n", op.Revision, op.Collection, op.RecordKey, prev, c)

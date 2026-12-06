@@ -53,7 +53,7 @@ var cmdSpaceBlob = &cli.Command{
 		&cli.Command{
 			Name:    "list",
 			Aliases: []string{"ls"},
-			Usage:   "list all public blobs for indicated account. 'self' is allowed for 'repo' arg.",
+			Usage:   "list all space blobs for indicated space repo. 'self' is allowed for 'repo' arg.",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
 					Name:     "space",
