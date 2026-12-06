@@ -25,7 +25,13 @@ var cmdSpaceManage = &cli.Command{
 			Name:    "list",
 			Aliases: []string{"ls"},
 			Usage:   "list all spaces for current account",
-			Action:  runSpaceManageList,
+			Flags: []cli.Flag{
+				&cli.BoolFlag{
+					Name:  "json",
+					Usage: "output as JSON lines (not table)",
+				},
+			},
+			Action: runSpaceManageList,
 		},
 		&cli.Command{
 			Name:  "policy",
@@ -517,7 +523,13 @@ func runSpaceManageMemberList(ctx context.Context, cmd *cli.Command) error {
 			return err
 		}
 		for _, mem := range resp.Members {
-			fmt.Printf("%s\t%t\t%t\n", mem.Did, mem.Read, mem.Write)
+			if cmd.Bool("json") {
+				if err := printLineJSON(mem); err != nil {
+					return nil
+				}
+			} else {
+				fmt.Printf("%s\t%t\t%t\n", mem.Did, mem.Read, mem.Write)
+			}
 		}
 		if resp.Cursor != nil && *resp.Cursor != "" {
 			cursor = *resp.Cursor

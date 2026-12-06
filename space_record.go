@@ -53,6 +53,10 @@ var cmdSpaceRecord = &cli.Command{
 					Aliases: []string{"c"},
 					Usage:   "only list records from a specific collection",
 				},
+				&cli.BoolFlag{
+					Name:  "json",
+					Usage: "output as JSON lines (not table)",
+				},
 			},
 			Action: runSpaceRecordList,
 		},
@@ -231,7 +235,13 @@ func runSpaceRecordList(ctx context.Context, cmd *cli.Command) error {
 			return err
 		}
 		for _, rec := range resp.Records {
-			fmt.Printf("%s\t%s\t%s\n", rec.Collection, rec.Rkey, rec.Cid)
+			if cmd.Bool("json") {
+				if err := printLineJSON(rec); err != nil {
+					return nil
+				}
+			} else {
+				fmt.Printf("%s\t%s\t%s\n", rec.Collection, rec.Rkey, rec.Cid)
+			}
 		}
 		if resp.Cursor != nil && *resp.Cursor != "" {
 			cursor = *resp.Cursor

@@ -31,6 +31,10 @@ var cmdSpaceWriters = &cli.Command{
 					Name:  "since",
 					Usage: "only list writers with revision after this TID",
 				},
+				&cli.BoolFlag{
+					Name:  "json",
+					Usage: "output as JSON lines (not table)",
+				},
 			},
 			Action: runSpaceWritersList,
 		},
@@ -89,10 +93,22 @@ func runSpaceWritersList(ctx context.Context, cmd *cli.Command) error {
 		for _, entry := range resp.Repos {
 			if entry.SpaceDefs_RepoRemoved != nil {
 				repo := entry.SpaceDefs_RepoRemoved
-				fmt.Printf("%s\t%s\t-\t-\n", repo.Repo, repo.SpaceRev)
+				if cmd.Bool("json") {
+					if err := printLineJSON(repo); err != nil {
+						return nil
+					}
+				} else {
+					fmt.Printf("%s\t%s\t-\t-\n", repo.Repo, repo.SpaceRev)
+				}
 			} else if entry.SpaceDefs_RepoWrite != nil {
 				repo := entry.SpaceDefs_RepoWrite
-				fmt.Printf("%s\t%s\t%s\t%x\n", repo.Repo, repo.SpaceRev, repo.RepoRev, repo.Data)
+				if cmd.Bool("json") {
+					if err := printLineJSON(repo); err != nil {
+						return nil
+					}
+				} else {
+					fmt.Printf("%s\t%s\t%s\t%x\n", repo.Repo, repo.SpaceRev, repo.RepoRev, repo.Data)
+				}
 			}
 		}
 		if resp.Cursor != nil && *resp.Cursor != "" {

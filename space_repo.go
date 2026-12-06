@@ -26,7 +26,13 @@ var cmdSpaceRepo = &cli.Command{
 			Name:    "list",
 			Aliases: []string{"ls"},
 			Usage:   "list all space repos for the current account",
-			Action:  runSpaceRepoList,
+			Flags: []cli.Flag{
+				&cli.BoolFlag{
+					Name:  "json",
+					Usage: "output as JSON lines (not table)",
+				},
+			},
+			Action: runSpaceRepoList,
 		},
 		&cli.Command{
 			Name:  "export",
@@ -141,7 +147,17 @@ func runSpaceRepoList(ctx context.Context, cmd *cli.Command) error {
 			return err
 		}
 		for _, entry := range resp.Spaces {
-			fmt.Println(entry.Space)
+			if cmd.Bool("json") {
+				if err := printLineJSON(entry); err != nil {
+					return nil
+				}
+			} else {
+				if entry.RepoRev != nil {
+					fmt.Printf("%s\t%s\n", entry.Space, *entry.RepoRev)
+				} else {
+					fmt.Printf("%s\t-\n", entry.Space)
+				}
+			}
 		}
 		if resp.Cursor != nil && *resp.Cursor != "" {
 			cursor = *resp.Cursor
@@ -357,7 +373,13 @@ func runSpaceRepoOplog(ctx context.Context, cmd *cli.Command) error {
 			if op.Prev != nil {
 				prev = op.Prev.String()
 			}
-			fmt.Printf("%s\t%s/%s\t%v\t%v\n", op.Revision, op.Collection, op.RecordKey, prev, c)
+			if cmd.Bool("json") {
+				if err := printLineJSON(op); err != nil {
+					return nil
+				}
+			} else {
+				fmt.Printf("%s\t%s/%s\t%v\t%v\n", op.Revision, op.Collection, op.RecordKey, prev, c)
+			}
 		}
 		if next == "" {
 			break
