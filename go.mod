@@ -21,7 +21,7 @@ require (
 	github.com/xlab/treeprint v1.2.0
 	github.com/yudai/gojsondiff v1.0.0
 	golang.org/x/term v0.46.0
-	tangled.org/bnewbold.net/cobalt v0.0.0-20261130072449-5eb51b86c469
+	tangled.org/bnewbold.net/cobalt v0.0.0-20261206233603-47e1bbde88e4
 )
 
 require (
