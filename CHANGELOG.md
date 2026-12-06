@@ -4,6 +4,15 @@
 All notable changes to this project will be documented in this file. The format
 is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.3.0-beta] - 2026-12-06
+
+This release adds basic spaces support (`goat space ...`). See SPACES.md for details.
+
+There are a few known issues that need to be addressed:
+
+- Some HTTP Message Signatures are constructed and compared as bare strings, without flexibility to order and formatting. This means `goat` will not interoperate with some valid space host and repo host implementations.
+- Some gaps in integrity and limit validation.
+
 ## [0.2.10] - 2026-11-25
 
 ### Added
