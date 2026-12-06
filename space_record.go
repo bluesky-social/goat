@@ -26,7 +26,7 @@ var cmdSpaceRecord = &cli.Command{
 			Usage: "fetch space record from the network",
 			Arguments: []cli.Argument{
 				&cli.StringArg{
-					Name:     "space-uri",
+					Name:     "uri",
 					Required: true,
 				},
 			},
@@ -128,7 +128,7 @@ var cmdSpaceRecord = &cli.Command{
 func runSpaceRecordGet(ctx context.Context, cmd *cli.Command) error {
 	dir := configDirectory(cmd.String("plc-host"))
 
-	suri, err := syntax.ParseSpaceURI(cmd.StringArg("space-uri"))
+	suri, err := syntax.ParseSpaceURI(cmd.StringArg("uri"))
 	if err != nil {
 		return fmt.Errorf("not a valid space URI: %v", err)
 	}

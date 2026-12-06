@@ -86,11 +86,15 @@ var cmdRecord = &cli.Command{
 }
 
 var cmdRecordGet = &cli.Command{
-	Name:      "get",
-	Usage:     "fetch record from the network",
-	ArgsUsage: `<at-uri>`,
-	Flags:     []cli.Flag{},
-	Action:    runRecordGet,
+	Name:  "get",
+	Usage: "fetch record from the network",
+	Arguments: []cli.Argument{
+		&cli.StringArg{
+			Name:     "uri",
+			Required: true,
+		},
+	},
+	Action: runRecordGet,
 }
 
 var cmdRecordList = &cli.Command{
@@ -115,12 +119,7 @@ var cmdRecordList = &cli.Command{
 func runRecordGet(ctx context.Context, cmd *cli.Command) error {
 	dir := configDirectory(cmd.String("plc-host"))
 
-	uriArg := cmd.Args().First()
-	if uriArg == "" {
-		return fmt.Errorf("expected a single AT-URI argument")
-	}
-
-	aturi, err := syntax.ParseATURI(uriArg)
+	aturi, err := syntax.ParseATURI(cmd.StringArg("uri"))
 	if err != nil {
 		return fmt.Errorf("not a valid AT-URI: %v", err)
 	}

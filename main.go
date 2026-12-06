@@ -47,7 +47,7 @@ func run(args []string) error {
 		},
 	}
 	app.Commands = []*cli.Command{
-		cmdRecordGet,
+		cmdGet,
 		cmdRecordList,
 		cmdFirehose,
 		cmdResolve,
