@@ -14,5 +14,6 @@ var cmdSpace = &cli.Command{
 		cmdSpaceWriters,
 		cmdSpaceManage,
 		cmdSpaceLabel,
+		cmdSpaceAccess,
 	},
 }
