@@ -121,7 +121,7 @@ func runSpaceBlobDownload(ctx context.Context, cmd *cli.Command) error {
 	if _, err := os.Stat(blobPath); err == nil {
 		return fmt.Errorf("file exists: %s", blobPath)
 	}
-	rdr, err := sc.GetBlobReader(ctx, repo, blobCID)
+	rdr, err := sc.GetSpaceBlobReader(ctx, repo, blobCID)
 	if err != nil {
 		return err
 	}
