@@ -6,17 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
-	"github.com/bluesky-social/indigo/atproto/data"
+	"github.com/bluesky-social/indigo/atproto/atclient"
+	"github.com/bluesky-social/indigo/atproto/atdata"
 	"github.com/bluesky-social/indigo/atproto/repo"
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"github.com/bluesky-social/indigo/util"
-	"github.com/bluesky-social/indigo/xrpc"
+	"github.com/bluesky-social/indigo/util/ssrf"
 
 	"github.com/ipfs/go-cid"
 	"github.com/urfave/cli/v3"
@@ -100,23 +101,22 @@ func runRepoExport(ctx context.Context, cmd *cli.Command) error {
 	if username == "" {
 		return fmt.Errorf("need to provide username as an argument")
 	}
-	ident, err := resolveIdent(ctx, username)
+	ident, err := resolveIdent(ctx, cmd, username)
 	if err != nil {
 		return err
 	}
 
 	// create a new API client to connect to the account's PDS
-	xrpcc := xrpc.Client{
-		Host:      ident.PDSEndpoint(),
-		UserAgent: userAgent(),
+	c := atclient.NewAPIClient(ident.PDSEndpoint())
+	c.Client = &http.Client{
+		// set longer timeout, for large CAR files
+		Timeout:   600 * time.Second,
+		Transport: ssrf.PublicOnlyTransport(),
 	}
-	if xrpcc.Host == "" {
+	c.Headers.Set("User-Agent", userAgentString())
+	if c.Host == "" {
 		return fmt.Errorf("no PDS endpoint for identity")
 	}
-
-	// set longer timeout, for large CAR files
-	xrpcc.Client = util.RobustHTTPClient()
-	xrpcc.Client.Timeout = 600 * time.Second
 
 	carPath := cmd.String("output")
     if carPath == "" {
@@ -137,9 +137,9 @@ func runRepoExport(ctx context.Context, cmd *cli.Command) error {
 	}
 	defer output.Close()
 	if carPath != stdIOPath {
-		fmt.Printf("downloading from %s to: %s\n", xrpcc.Host, carPath)
+		fmt.Printf("downloading from %s to: %s\n", c.Host, carPath)
 	}
-	repoBytes, err := comatproto.SyncGetRepo(ctx, &xrpcc, ident.DID.String(), "")
+	repoBytes, err := comatproto.SyncGetRepo(ctx, c, ident.DID.String(), "")
 	if err != nil {
 		return err
 	}
@@ -156,19 +156,22 @@ func runRepoImport(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("need to provide CAR file path as an argument")
 	}
 
-	xrpcc, err := loadAuthClient(ctx)
+	client, err := loadAuthClient(ctx, cmd)
 	if err == ErrNoAuthSession {
 		return fmt.Errorf("auth required, but not logged in")
 	} else if err != nil {
 		return err
 	}
 
+	// longer timeout for big uploads
+	client.Client.Timeout = 300 * time.Second
+
 	fileBytes, err := os.ReadFile(carPath)
 	if err != nil {
 		return err
 	}
 
-	err = comatproto.RepoImportRepo(ctx, xrpcc, bytes.NewReader(fileBytes))
+	err = comatproto.RepoImportRepo(ctx, client, bytes.NewReader(fileBytes))
 	if err != nil {
 		return fmt.Errorf("failed to import repo: %w", err)
 	}
@@ -275,8 +278,10 @@ func runRepoUnpack(ctx context.Context, cmd *cli.Command) error {
 	fmt.Printf("writing output to: %s\n", topDir)
 
 	// first the commit object as a meta file
-	commitPath := topDir + "/_commit.json"
-	os.MkdirAll(filepath.Dir(commitPath), os.ModePerm)
+	commitPath := filepath.Join(topDir, "_commit.json")
+	if err := os.MkdirAll(filepath.Dir(commitPath), os.ModePerm); err != nil {
+		return err
+	}
 	commitJSON, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
@@ -296,7 +301,7 @@ func runRepoUnpack(ctx context.Context, cmd *cli.Command) error {
 			return err
 		}
 
-		rec, err := data.UnmarshalCBOR(recBytes)
+		rec, err := atdata.UnmarshalCBOR(recBytes)
 		if err != nil {
 			return err
 		}

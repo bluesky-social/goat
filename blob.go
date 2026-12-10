@@ -5,11 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
-	"strings"
+	"path/filepath"
+	"time"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
-	"github.com/bluesky-social/indigo/xrpc"
+	"github.com/bluesky-social/indigo/atproto/atclient"
+	"github.com/bluesky-social/indigo/atproto/atdata"
+	"github.com/bluesky-social/indigo/atproto/syntax"
+	"github.com/bluesky-social/indigo/util/ssrf"
 
 	"github.com/urfave/cli/v3"
 )
@@ -37,8 +42,8 @@ var cmdBlob = &cli.Command{
 			Action: runBlobExport,
 		},
 		&cli.Command{
-			Name:      "ls",
-			Aliases:   []string{"list"},
+			Name:      "list",
+			Aliases:   []string{"ls"},
 			Usage:     "list all public blobs for indicated account",
 			ArgsUsage: `<at-identifier>`,
 			Flags:     []cli.Flag{},
@@ -54,6 +59,10 @@ var cmdBlob = &cli.Command{
 					Aliases: []string{"o"},
 					Usage:   "file path to store blob at",
 				},
+				&cli.StringFlag{
+					Name:  "pds-host",
+					Usage: "URL of the PDS to download blob from (overrides DID doc)",
+				},
 			},
 			Action: runBlobDownload,
 		},
@@ -64,6 +73,13 @@ var cmdBlob = &cli.Command{
 			Flags:     []cli.Flag{},
 			Action:    runBlobUpload,
 		},
+		&cli.Command{
+			Name:      "compute",
+			Usage:     "hash a local file and print blob metadata",
+			ArgsUsage: `<file>`,
+			Flags:     []cli.Flag{},
+			Action:    runBlobCompute,
+		},
 	},
 }
 
@@ -72,7 +88,7 @@ func runBlobExport(ctx context.Context, cmd *cli.Command) error {
 	if username == "" {
 		return fmt.Errorf("need to provide username as an argument")
 	}
-	ident, err := resolveIdent(ctx, username)
+	ident, err := resolveIdent(ctx, cmd, username)
 	if err != nil {
 		return err
 	}
@@ -81,15 +97,18 @@ func runBlobExport(ctx context.Context, cmd *cli.Command) error {
 	if pdsHost == "" {
 		pdsHost = ident.PDSEndpoint()
 	}
-
-	// create a new API client to connect to the account's PDS
-	xrpcc := xrpc.Client{
-		Host:      pdsHost,
-		UserAgent: userAgent(),
-	}
-	if xrpcc.Host == "" {
+	if pdsHost == "" {
 		return fmt.Errorf("no PDS endpoint for identity")
 	}
+
+	// create a new API client to connect to the account's PDS
+	client := atclient.NewAPIClient(pdsHost)
+	client.Client = &http.Client{
+		// longer for big blobs
+		Timeout:   300 * time.Second,
+		Transport: ssrf.PublicOnlyTransport(),
+	}
+	client.Headers.Set("User-Agent", userAgentString())
 
 	topDir := cmd.String("output")
 	if topDir == "" {
@@ -100,23 +119,31 @@ func runBlobExport(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	fmt.Printf("downloading blobs to: %s\n", topDir)
-	os.MkdirAll(topDir, os.ModePerm)
+	if err := os.MkdirAll(topDir, os.ModePerm); err != nil {
+		return err
+	}
 
+	anyFailures := false
 	cursor := ""
 	for {
-		resp, err := comatproto.SyncListBlobs(ctx, &xrpcc, cursor, ident.DID.String(), 500, "")
+		resp, err := comatproto.SyncListBlobs(ctx, client, cursor, ident.DID.String(), 500, "")
 		if err != nil {
 			return err
 		}
 		for _, cidStr := range resp.Cids {
-			blobPath := topDir + "/" + cidStr
+			// verify untrusted string is actually a CID before writing to disk
+			if _, err := syntax.ParseCID(cidStr); err != nil {
+				return fmt.Errorf("invalid CID in API response: %s", cidStr)
+			}
+			blobPath := filepath.Join(topDir, cidStr)
 			if _, err := os.Stat(blobPath); err == nil {
 				fmt.Printf("%s\texists\n", blobPath)
 				continue
 			}
-			blobBytes, err := comatproto.SyncGetBlob(ctx, &xrpcc, cidStr, ident.DID.String())
+			blobBytes, err := comatproto.SyncGetBlob(ctx, client, cidStr, ident.DID.String())
 			if err != nil {
 				fmt.Printf("%s\tfailed %s\n", blobPath, err)
+				anyFailures = true
 				continue
 			}
 			if err := os.WriteFile(blobPath, blobBytes, 0666); err != nil {
@@ -130,6 +157,9 @@ func runBlobExport(ctx context.Context, cmd *cli.Command) error {
 			break
 		}
 	}
+	if anyFailures {
+		return fmt.Errorf("some blob exports failed")
+	}
 	return nil
 }
 
@@ -138,23 +168,22 @@ func runBlobList(ctx context.Context, cmd *cli.Command) error {
 	if username == "" {
 		return fmt.Errorf("need to provide username as an argument")
 	}
-	ident, err := resolveIdent(ctx, username)
+	ident, err := resolveIdent(ctx, cmd, username)
 	if err != nil {
 		return err
 	}
 
 	// create a new API client to connect to the account's PDS
-	xrpcc := xrpc.Client{
-		Host:      ident.PDSEndpoint(),
-		UserAgent: userAgent(),
+	client := atclient.NewAPIClient(ident.PDSEndpoint())
+	client.Client = &http.Client{
+		Timeout:   30 * time.Second,
+		Transport: ssrf.PublicOnlyTransport(),
 	}
-	if xrpcc.Host == "" {
-		return fmt.Errorf("no PDS endpoint for identity")
-	}
+	client.Headers.Set("User-Agent", userAgentString())
 
 	cursor := ""
 	for {
-		resp, err := comatproto.SyncListBlobs(ctx, &xrpcc, cursor, ident.DID.String(), 500, "")
+		resp, err := comatproto.SyncListBlobs(ctx, client, cursor, ident.DID.String(), 500, "")
 		if err != nil {
 			return err
 		}
@@ -179,31 +208,36 @@ func runBlobDownload(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("need to provide blob CID as second argument")
 	}
 	blobCID := cmd.Args().Get(1)
-	ident, err := resolveIdent(ctx, username)
+	ident, err := resolveIdent(ctx, cmd, username)
 	if err != nil {
 		return err
 	}
 
+	pdsHost := cmd.String("pds-host")
+	if pdsHost == "" {
+		pdsHost = ident.PDSEndpoint()
+	}
+
 	// create a new API client to connect to the account's PDS
-	xrpcc := xrpc.Client{
-		Host:      ident.PDSEndpoint(),
-		UserAgent: userAgent(),
+	client := atclient.NewAPIClient(pdsHost)
+	client.Client = &http.Client{
+		// longer for big blobs
+		Timeout:   300 * time.Second,
+		Transport: ssrf.PublicOnlyTransport(),
 	}
-	if xrpcc.Host == "" {
-		return fmt.Errorf("no PDS endpoint for identity")
-	}
+	client.Headers.Set("User-Agent", userAgentString())
 
 	blobPath := cmd.String("output")
 	if blobPath == "" {
 		blobPath = blobCID
 	}
 
-	fmt.Printf("downloading blob to: %s\n", blobCID)
+	fmt.Printf("downloading blob to: %s\n", blobPath)
 
 	if _, err := os.Stat(blobPath); err == nil {
 		return fmt.Errorf("file exists: %s", blobPath)
 	}
-	blobBytes, err := comatproto.SyncGetBlob(ctx, &xrpcc, blobCID, ident.DID.String())
+	blobBytes, err := comatproto.SyncGetBlob(ctx, client, blobCID, ident.DID.String())
 	if err != nil {
 		return err
 	}
@@ -216,24 +250,57 @@ func runBlobUpload(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("need to provide file path as an argument")
 	}
 
-	xrpcc, err := loadAuthClient(ctx)
+	client, err := loadAuthClient(ctx, cmd)
 	if err == ErrNoAuthSession {
 		return fmt.Errorf("auth required, but not logged in")
 	} else if err != nil {
 		return err
 	}
 
+	// longer timeout for big uploads
+	client.Client.Timeout = 300 * time.Second
+
 	fileBytes, err := os.ReadFile(blobPath)
 	if err != nil {
 		return err
 	}
 
-	resp, err := comatproto.RepoUploadBlob(ctx, xrpcc, bytes.NewReader(fileBytes))
+	resp, err := comatproto.RepoUploadBlob(ctx, client, bytes.NewReader(fileBytes))
 	if err != nil {
 		return err
 	}
 
 	b, err := json.MarshalIndent(resp.Blob, "", "  ")
+	if err != nil {
+		return err
+	}
+
+	fmt.Println(string(b))
+	return nil
+}
+
+func runBlobCompute(ctx context.Context, cmd *cli.Command) error {
+	blobPath := cmd.Args().First()
+	if blobPath == "" {
+		return fmt.Errorf("need to provide file path as an argument")
+	}
+	fileBytes, err := os.ReadFile(blobPath)
+	if err != nil {
+		return err
+	}
+
+	cid, err := computeRawCID(fileBytes)
+	if err != nil {
+		return err
+	}
+
+	blob := atdata.Blob{
+		Ref:      atdata.CIDLink(*cid),
+		Size:     int64(len(fileBytes)),
+		MimeType: "application/octet-stream", // TODO
+	}
+
+	b, err := json.MarshalIndent(blob, "", "  ")
 	if err != nil {
 		return err
 	}

@@ -9,8 +9,7 @@ import (
 
 	"github.com/bluesky-social/indigo/api/agnostic"
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
-	"github.com/bluesky-social/indigo/atproto/crypto"
-	"github.com/bluesky-social/indigo/atproto/syntax"
+	"github.com/bluesky-social/indigo/atproto/atcrypto"
 	"github.com/did-method-plc/go-didplc"
 
 	"github.com/urfave/cli/v3"
@@ -22,7 +21,7 @@ var cmdAccountPlc = &cli.Command{
 	Flags: []cli.Flag{
 		&cli.StringFlag{
 			Name:    "plc-host",
-			Usage:   "method, hostname, and port of PLC registry",
+			Usage:   "method, hostname, and port of PLC directory",
 			Value:   "https://plc.directory",
 			Sources: cli.EnvVars("ATP_PLC_HOST"),
 		},
@@ -35,12 +34,12 @@ var cmdAccountPlc = &cli.Command{
 		},
 		&cli.Command{
 			Name:   "request-token",
-			Usage:  "request a 2FA token (by email) for signing op",
+			Usage:  "request a 2FA token (by email) for signing op. requires full account password.",
 			Action: runAccountPlcRequestToken,
 		},
 		&cli.Command{
 			Name:      "sign",
-			Usage:     "sign a PLC operation",
+			Usage:     "sign a PLC operation. requires full account password.",
 			ArgsUsage: `<json-file>`,
 			Action:    runAccountPlcSign,
 			Flags: []cli.Flag{
@@ -63,7 +62,7 @@ var cmdAccountPlc = &cli.Command{
 		},
 		&cli.Command{
 			Name:      "add-rotation-key",
-			Usage:     "add a new rotation key to PLC identity (via PDS)",
+			Usage:     "add a new rotation key to PLC identity (via PDS). requires full account password.",
 			ArgsUsage: `<pubkey>`,
 			Action:    runAccountPlcAddRotationKey,
 			Flags: []cli.Flag{
@@ -82,14 +81,14 @@ var cmdAccountPlc = &cli.Command{
 
 func runAccountPlcRecommended(ctx context.Context, cmd *cli.Command) error {
 
-	xrpcc, err := loadAuthClient(ctx)
+	client, err := loadAuthClient(ctx, cmd)
 	if err == ErrNoAuthSession {
 		return fmt.Errorf("auth required, but not logged in")
 	} else if err != nil {
 		return err
 	}
 
-	resp, err := agnostic.IdentityGetRecommendedDidCredentials(ctx, xrpcc)
+	resp, err := agnostic.IdentityGetRecommendedDidCredentials(ctx, client)
 	if err != nil {
 		return err
 	}
@@ -105,14 +104,14 @@ func runAccountPlcRecommended(ctx context.Context, cmd *cli.Command) error {
 
 func runAccountPlcRequestToken(ctx context.Context, cmd *cli.Command) error {
 
-	xrpcc, err := loadAuthClient(ctx)
+	client, err := loadAuthClient(ctx, cmd)
 	if err == ErrNoAuthSession {
 		return fmt.Errorf("auth required, but not logged in")
 	} else if err != nil {
 		return err
 	}
 
-	err = comatproto.IdentityRequestPlcOperationSignature(ctx, xrpcc)
+	err = comatproto.IdentityRequestPlcOperationSignature(ctx, client)
 	if err != nil {
 		return err
 	}
@@ -128,7 +127,7 @@ func runAccountPlcSign(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("need to provide JSON file path as an argument")
 	}
 
-	xrpcc, err := loadAuthClient(ctx)
+	client, err := loadAuthClient(ctx, cmd)
 	if err == ErrNoAuthSession {
 		return fmt.Errorf("auth required, but not logged in")
 	} else if err != nil {
@@ -150,7 +149,7 @@ func runAccountPlcSign(ctx context.Context, cmd *cli.Command) error {
 		body.Token = &token
 	}
 
-	resp, err := agnostic.IdentitySignPlcOperation(ctx, xrpcc, &body)
+	resp, err := agnostic.IdentitySignPlcOperation(ctx, client, &body)
 	if err != nil {
 		return err
 	}
@@ -171,7 +170,7 @@ func runAccountPlcSubmit(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("need to provide JSON file path as an argument")
 	}
 
-	xrpcc, err := loadAuthClient(ctx)
+	client, err := loadAuthClient(ctx, cmd)
 	if err == ErrNoAuthSession {
 		return fmt.Errorf("auth required, but not logged in")
 	} else if err != nil {
@@ -203,7 +202,7 @@ func runAccountPlcSubmit(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 	rawMsg := json.RawMessage(opEncoded)
-	err = agnostic.IdentitySubmitPlcOperation(ctx, xrpcc, &agnostic.IdentitySubmitPlcOperation_Input{
+	err = agnostic.IdentitySubmitPlcOperation(ctx, client, &agnostic.IdentitySubmitPlcOperation_Input{
 		Operation: &rawMsg,
 	})
 
@@ -216,19 +215,17 @@ func runAccountPlcSubmit(ctx context.Context, cmd *cli.Command) error {
 
 func runAccountPlcCurrent(ctx context.Context, cmd *cli.Command) error {
 
-	xrpcc, err := loadAuthClient(ctx)
-	if err == ErrNoAuthSession || xrpcc.Auth == nil {
+	client, err := loadAuthClient(ctx, cmd)
+	if err == ErrNoAuthSession {
 		return fmt.Errorf("auth required, but not logged in")
 	} else if err != nil {
 		return err
 	}
-
-	did, err := syntax.ParseDID(xrpcc.Auth.Did)
-	if err != nil {
-		return err
+	if client.Auth == nil {
+		return fmt.Errorf("auth required, but not logged in")
 	}
 
-	plcData, err := fetchPLCData(ctx, cmd.String("plc-host"), did)
+	plcData, err := fetchPLCData(ctx, cmd.String("plc-host"), *client.AccountDID)
 	if err != nil {
 		return err
 	}
@@ -249,37 +246,30 @@ func runAccountPlcAddRotationKey(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	// check that it is a valid pubkey
-	_, err := crypto.ParsePublicDIDKey(newKeyStr)
+	_, err := atcrypto.ParsePublicDIDKey(newKeyStr)
 	if err != nil {
 		return err
 	}
 
-	xrpcc, err := loadAuthClient(ctx)
+	client, err := loadAuthClient(ctx, cmd)
 	if err == ErrNoAuthSession {
 		return fmt.Errorf("auth required, but not logged in")
 	} else if err != nil {
 		return err
 	}
 
-	did, err := syntax.ParseDID(xrpcc.Auth.Did)
-	if err != nil {
-		return err
-	}
-
 	// 1. fetch current PLC op: plc.directory/{did}/data
-	plcData, err := fetchPLCData(ctx, cmd.String("plc-host"), did)
+	plcData, err := fetchPLCData(ctx, cmd.String("plc-host"), *client.AccountDID)
 	if err != nil {
 		return err
 	}
 
 	if len(plcData.RotationKeys) >= 5 {
-		fmt.Println("WARNGING: already have 5 rotation keys, which is the maximum")
+		fmt.Println("WARNING: already have 5 rotation keys, which is the maximum")
 	}
 
-	for _, k := range plcData.RotationKeys {
-		if k == newKeyStr {
-			return fmt.Errorf("key already registered as a rotation key")
-		}
+	if slices.Contains(plcData.RotationKeys, newKeyStr) {
+		return fmt.Errorf("key already registered as a rotation key")
 	}
 
 	// 2. update data
@@ -304,13 +294,13 @@ func runAccountPlcAddRotationKey(ctx context.Context, cmd *cli.Command) error {
 		body.Token = &token
 	}
 
-	resp, err := agnostic.IdentitySignPlcOperation(ctx, xrpcc, &body)
+	resp, err := agnostic.IdentitySignPlcOperation(ctx, client, &body)
 	if err != nil {
 		return err
 	}
 
 	// 4. submit signed op
-	err = agnostic.IdentitySubmitPlcOperation(ctx, xrpcc, &agnostic.IdentitySubmitPlcOperation_Input{
+	err = agnostic.IdentitySubmitPlcOperation(ctx, client, &agnostic.IdentitySubmitPlcOperation_Input{
 		Operation: resp.Operation,
 	})
 	if err != nil {

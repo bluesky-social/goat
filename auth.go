@@ -5,14 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"os"
+	"time"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
-	"github.com/bluesky-social/indigo/atproto/identity"
+	"github.com/bluesky-social/indigo/atproto/atclient"
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"github.com/bluesky-social/indigo/xrpc"
+	"tangled.org/bnewbold.net/cobalt/pdsclient"
 
 	"github.com/adrg/xdg"
+	"github.com/urfave/cli/v3"
 )
 
 var ErrNoAuthSession = errors.New("no auth session found")
@@ -20,6 +24,7 @@ var ErrNoAuthSession = errors.New("no auth session found")
 type AuthSession struct {
 	DID          syntax.DID `json:"did"`
 	Password     string     `json:"password"`
+	AccessToken  string     `json:"access_token"`
 	RefreshToken string     `json:"session_token"`
 	PDS          string     `json:"pds"`
 }
@@ -45,10 +50,7 @@ func persistAuthSession(sess *AuthSession) error {
 	return err
 }
 
-func loadAuthClient(ctx context.Context) (*xrpc.Client, error) {
-
-	// TODO: could also load from env var / cmd
-
+func loadAuthSessionFile() (*AuthSession, error) {
 	fPath, err := xdg.SearchStateFile("goat/auth-session.json")
 	if err != nil {
 		return nil, ErrNoAuthSession
@@ -64,105 +66,121 @@ func loadAuthClient(ctx context.Context) (*xrpc.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	client := xrpc.Client{
-		Host:      sess.PDS,
-		UserAgent: userAgent(),
-		Auth: &xrpc.AuthInfo{
-			Did: sess.DID.String(),
-			// NOTE: using refresh in access location for "refreshSession" call
-			AccessJwt:  sess.RefreshToken,
-			RefreshJwt: sess.RefreshToken,
-		},
-	}
-	resp, err := comatproto.ServerRefreshSession(ctx, &client)
-	if err != nil {
-		// TODO: if failure, try creating a new session from password (2fa tokens are only valid once, so not reused)
-		fmt.Println("trying to refresh auth from password...")
-		as, err := refreshAuthSession(ctx, sess.DID.AtIdentifier(), sess.Password, sess.PDS, "")
-		if err != nil {
-			return nil, err
-		}
-		client.Auth.AccessJwt = as.RefreshToken
-		client.Auth.RefreshJwt = as.RefreshToken
-		resp, err = comatproto.ServerRefreshSession(ctx, &client)
-		if err != nil {
-			return nil, err
-		}
-	}
-	client.Auth.AccessJwt = resp.AccessJwt
-	client.Auth.RefreshJwt = resp.RefreshJwt
-
-	return &client, nil
+	return &sess, nil
 }
 
-func refreshAuthSession(ctx context.Context, username syntax.AtIdentifier, password, pdsURL, authFactorToken string) (*AuthSession, error) {
+func authRefreshCallback(ctx context.Context, data atclient.PasswordSessionData) {
+	slog.Debug("auth refresh callback called")
+	sess, _ := loadAuthSessionFile()
+	if sess == nil {
+		sess = &AuthSession{}
+	}
 
-	var did syntax.DID
-	if pdsURL == "" {
-		dir := identity.DefaultDirectory()
-		ident, err := dir.Lookup(ctx, username)
+	sess.DID = data.AccountDID
+	sess.AccessToken = data.AccessToken
+	sess.RefreshToken = data.RefreshToken
+	sess.PDS = data.Host
+
+	if err := persistAuthSession(sess); err != nil {
+		slog.Warn("failed to save refreshed auth session data", "err", err)
+	}
+}
+
+func loginOrLoadAuthClient(ctx context.Context, cmd *cli.Command) (*atclient.APIClient, error) {
+
+	// if user/pass provided in env vars, login as emphemeral session with those
+	username := cmd.String("username")
+	password := cmd.String("password")
+	if username != "" {
+		dir := configDirectory(cmd.String("plc-host"))
+		atid, err := syntax.ParseAtIdentifier(username)
 		if err != nil {
 			return nil, err
 		}
-
-		pdsURL = ident.PDSEndpoint()
-		if pdsURL == "" {
-			return nil, fmt.Errorf("empty PDS URL")
+		client, err := atclient.LoginWithPassword(ctx, dir, atid, password, "", nil)
+		if err != nil {
+			return nil, err
 		}
-		did = ident.DID
+		client.Headers.Set("User-Agent", userAgentString())
+		client.Client = &http.Client{
+			Timeout: 30 * time.Second,
+		}
+		return client, nil
 	}
 
-	if did == "" && username.IsDID() {
-		did, _ = username.AsDID()
-	}
+	// otherwise try loading from disk
+	return loadAuthClient(ctx, cmd)
+}
 
-	client := xrpc.Client{
-		Host:      pdsURL,
-		UserAgent: userAgent(),
-	}
-	var token *string
-	if authFactorToken != "" {
-		token = &authFactorToken
-	}
-	sess, err := comatproto.ServerCreateSession(ctx, &client, &comatproto.ServerCreateSession_Input{
-		Identifier:      username.String(),
-		Password:        password,
-		AuthFactorToken: token,
-	})
+func loadAuthClient(ctx context.Context, cmd *cli.Command) (*atclient.APIClient, error) {
+
+	sess, err := loadAuthSessionFile()
 	if err != nil {
 		return nil, err
 	}
 
-	// TODO: check account status?
-	// TODO: warn if email isn't verified?
-	// TODO: check that sess.Did matches username
-	if did == "" {
-		did, err = syntax.ParseDID(sess.Did)
-		if err != nil {
-			return nil, err
-		}
-	} else if sess.Did != did.String() {
-		return nil, fmt.Errorf("session DID didn't match expected: %s != %s", sess.Did, did)
+	// first try to resume session
+	client := atclient.ResumePasswordSession(atclient.PasswordSessionData{
+		AccessToken:  sess.AccessToken,
+		RefreshToken: sess.RefreshToken,
+		AccountDID:   sess.DID,
+		Host:         sess.PDS,
+	}, authRefreshCallback)
+
+	// configure user agent and default timeout
+	client.Headers.Set("User-Agent", userAgentString())
+	client.Client = &http.Client{
+		Timeout: 30 * time.Second,
 	}
 
-	authSession := AuthSession{
-		DID:          did,
-		Password:     password,
-		PDS:          pdsURL,
-		RefreshToken: sess.RefreshJwt,
+	// check that auth is working
+	_, err = comatproto.ServerGetSession(ctx, client)
+	if nil == err {
+		return client, nil
 	}
-	if err = persistAuthSession(&authSession); err != nil {
+
+	// otherwise try new auth session using saved password and host info
+	client, err = atclient.LoginWithPasswordHost(ctx, sess.PDS, sess.DID.String(), sess.Password, "", authRefreshCallback)
+	if err != nil {
 		return nil, err
 	}
-	return &authSession, nil
+	client.Headers.Set("User-Agent", userAgentString())
+	client.Client = &http.Client{
+		Timeout: 30 * time.Second,
+	}
+
+	// persist new session info to disk
+	passAuth, ok := client.Auth.(*atclient.PasswordAuth)
+	if !ok {
+		return nil, fmt.Errorf("expected password auth")
+	}
+	authRefreshCallback(ctx, passAuth.Session)
+	return client, nil
+}
+
+// Variant of loadAuthClient which *might* load an auth session and return a PDSClient based on it, might return an error, or might return (nil, nil).
+//
+// Checks if the '--public' flag has been passed.
+func maybePDSClient(ctx context.Context, cmd *cli.Command) (*pdsclient.PDSClient, error) {
+	if cmd.Bool("public") {
+		return nil, nil
+	}
+	client, err := loadAuthClient(ctx, cmd)
+	if err == ErrNoAuthSession {
+		return nil, nil
+	}
+	pc := pdsclient.PDSClient{
+		APIClient:  client,
+		AccountDID: *client.AccountDID,
+	}
+	return &pc, nil
 }
 
 func wipeAuthSession() error {
 
 	fPath, err := xdg.SearchStateFile("goat/auth-session.json")
 	if err != nil {
-		fmt.Printf("no auth session found (already logged out)")
+		fmt.Printf("no auth session found (already logged out)\n")
 		return nil
 	}
 	return os.Remove(fPath)

@@ -4,14 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
+	"github.com/bluesky-social/indigo/atproto/atclient"
+	"github.com/bluesky-social/indigo/atproto/atcrypto"
 	"github.com/bluesky-social/indigo/atproto/auth"
-	"github.com/bluesky-social/indigo/atproto/crypto"
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"github.com/bluesky-social/indigo/xrpc"
+	"github.com/bluesky-social/indigo/util/ssrf"
 
 	"github.com/urfave/cli/v3"
 )
@@ -30,14 +32,14 @@ var cmdAccount = &cli.Command{
 					Aliases:  []string{"u"},
 					Required: true,
 					Usage:    "account identifier (handle or DID)",
-					Sources:  cli.EnvVars("ATP_AUTH_USERNAME"),
+					Sources:  cli.EnvVars("GOAT_USERNAME", "ATP_USERNAME", "ATP_AUTH_USERNAME"),
 				},
 				&cli.StringFlag{
-					Name:     "app-password",
-					Aliases:  []string{"p"},
+					Name:     "password",
+					Aliases:  []string{"p", "app-password"},
 					Required: true,
 					Usage:    "password (app password recommended)",
-					Sources:  cli.EnvVars("ATP_AUTH_PASSWORD"),
+					Sources:  cli.EnvVars("GOAT_PASSWORD", "ATP_PASSWORD", "ATP_AUTH_PASSWORD"),
 				},
 				&cli.StringFlag{
 					Name:    "auth-factor-token",
@@ -46,7 +48,7 @@ var cmdAccount = &cli.Command{
 				},
 				&cli.StringFlag{
 					Name:    "pds-host",
-					Usage:   "URL of the PDS to create account on (overrides DID doc)",
+					Usage:   "URL of the PDS host (optional, overrides DID doc)",
 					Sources: cli.EnvVars("ATP_PDS_HOST"),
 				},
 			},
@@ -68,10 +70,10 @@ var cmdAccount = &cli.Command{
 			Action: runAccountDeactivate,
 		},
 		&cli.Command{
-			Name:      "lookup",
+			Name:      "status",
 			Usage:     "show basic account hosting status for any account",
 			ArgsUsage: `<at-identifier>`,
-			Action:    runAccountLookup,
+			Action:    runAccountStatus,
 		},
 		&cli.Command{
 			Name:      "update-handle",
@@ -80,9 +82,9 @@ var cmdAccount = &cli.Command{
 			Action:    runAccountUpdateHandle,
 		},
 		&cli.Command{
-			Name:   "status",
-			Usage:  "show current account status at PDS",
-			Action: runAccountStatus,
+			Name:   "check-auth",
+			Usage:  "check session auth and current account status",
+			Action: runAccountCheckAuth,
 		},
 		&cli.Command{
 			Name:   "missing-blobs",
@@ -160,21 +162,23 @@ var cmdAccount = &cli.Command{
 					Name:     "handle",
 					Usage:    "handle for new account",
 					Required: true,
-					Sources:  cli.EnvVars("ATP_AUTH_HANDLE"),
+					Sources:  cli.EnvVars("NEW_ACCOUNT_HANDLE"),
 				},
 				&cli.StringFlag{
 					Name:     "password",
 					Usage:    "initial account password",
 					Required: true,
-					Sources:  cli.EnvVars("ATP_AUTH_PASSWORD"),
+					Sources:  cli.EnvVars("NEW_ACCOUNT_PASSWORD"),
+				},
+				&cli.StringFlag{
+					Name:     "email",
+					Usage:    "email address for new account",
+					Required: true,
+					Sources:  cli.EnvVars("NEW_ACCOUNT_EMAIL"),
 				},
 				&cli.StringFlag{
 					Name:  "invite-code",
 					Usage: "invite code for account signup",
-				},
-				&cli.StringFlag{
-					Name:  "email",
-					Usage: "email address for new account",
 				},
 				&cli.StringFlag{
 					Name:  "existing-did",
@@ -198,39 +202,66 @@ var cmdAccount = &cli.Command{
 
 func runAccountLogin(ctx context.Context, cmd *cli.Command) error {
 
-	username, err := syntax.ParseAtIdentifier(cmd.String("username"))
+	var client *atclient.APIClient
+	var err error
+	var username syntax.AtIdentifier
+
+	pdsHost := cmd.String("pds-host")
+	if pdsHost != "" {
+		client, err = atclient.LoginWithPasswordHost(ctx, pdsHost, cmd.String("username"), cmd.String("password"), cmd.String("auth-factor-token"), authRefreshCallback)
+	} else {
+		username, err = syntax.ParseAtIdentifier(cmd.String("username"))
+		if err != nil {
+			return err
+		}
+		dir := configDirectory(cmd.String("plc-host"))
+		client, err = atclient.LoginWithPassword(ctx, dir, username, cmd.String("password"), cmd.String("auth-factor-token"), authRefreshCallback)
+	}
 	if err != nil {
 		return err
 	}
 
-	_, err = refreshAuthSession(ctx, *username, cmd.String("app-password"), cmd.String("pds-host"), cmd.String("auth-factor-token"))
-	return err
+	passAuth, ok := client.Auth.(*atclient.PasswordAuth)
+	if !ok {
+		return fmt.Errorf("expected password auth")
+	}
+
+	sess := AuthSession{
+		DID:          passAuth.Session.AccountDID,
+		PDS:          passAuth.Session.Host,
+		Password:     cmd.String("password"),
+		AccessToken:  passAuth.Session.AccessToken,
+		RefreshToken: passAuth.Session.RefreshToken,
+	}
+	return persistAuthSession(&sess)
 }
 
 func runAccountLogout(ctx context.Context, cmd *cli.Command) error {
 	return wipeAuthSession()
 }
 
-func runAccountLookup(ctx context.Context, cmd *cli.Command) error {
+func runAccountStatus(ctx context.Context, cmd *cli.Command) error {
 	username := cmd.Args().First()
 	if username == "" {
 		return fmt.Errorf("need to provide username as an argument")
 	}
-	ident, err := resolveIdent(ctx, username)
+	ident, err := resolveIdent(ctx, cmd, username)
 	if err != nil {
 		return err
 	}
 
 	// create a new API client to connect to the account's PDS
-	xrpcc := xrpc.Client{
-		Host:      ident.PDSEndpoint(),
-		UserAgent: userAgent(),
+	client := atclient.NewAPIClient(ident.PDSEndpoint())
+	client.Client = &http.Client{
+		Timeout:   30 * time.Second,
+		Transport: ssrf.PublicOnlyTransport(),
 	}
-	if xrpcc.Host == "" {
+	client.Headers.Set("User-Agent", userAgentString())
+	if client.Host == "" {
 		return fmt.Errorf("no PDS endpoint for identity")
 	}
 
-	status, err := comatproto.SyncGetRepoStatus(ctx, &xrpcc, ident.DID.String())
+	status, err := comatproto.SyncGetRepoStatus(ctx, client, ident.DID.String())
 	if err != nil {
 		return err
 	}
@@ -246,9 +277,9 @@ func runAccountLookup(ctx context.Context, cmd *cli.Command) error {
 	return nil
 }
 
-func runAccountStatus(ctx context.Context, cmd *cli.Command) error {
+func runAccountCheckAuth(ctx context.Context, cmd *cli.Command) error {
 
-	client, err := loadAuthClient(ctx)
+	client, err := loadAuthClient(ctx, cmd)
 	if err == ErrNoAuthSession {
 		return fmt.Errorf("auth required, but not logged in")
 	} else if err != nil {
@@ -264,7 +295,7 @@ func runAccountStatus(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("DID: %s\n", client.Auth.Did)
+	fmt.Printf("DID: %s\n", client.AccountDID)
 	fmt.Printf("Host: %s\n", client.Host)
 	fmt.Println(string(b))
 
@@ -273,7 +304,7 @@ func runAccountStatus(ctx context.Context, cmd *cli.Command) error {
 
 func runAccountMissingBlobs(ctx context.Context, cmd *cli.Command) error {
 
-	client, err := loadAuthClient(ctx)
+	client, err := loadAuthClient(ctx, cmd)
 	if err == ErrNoAuthSession {
 		return fmt.Errorf("auth required, but not logged in")
 	} else if err != nil {
@@ -300,7 +331,7 @@ func runAccountMissingBlobs(ctx context.Context, cmd *cli.Command) error {
 
 func runAccountActivate(ctx context.Context, cmd *cli.Command) error {
 
-	client, err := loadAuthClient(ctx)
+	client, err := loadAuthClient(ctx, cmd)
 	if err == ErrNoAuthSession {
 		return fmt.Errorf("auth required, but not logged in")
 	} else if err != nil {
@@ -317,7 +348,7 @@ func runAccountActivate(ctx context.Context, cmd *cli.Command) error {
 
 func runAccountDeactivate(ctx context.Context, cmd *cli.Command) error {
 
-	client, err := loadAuthClient(ctx)
+	client, err := loadAuthClient(ctx, cmd)
 	if err == ErrNoAuthSession {
 		return fmt.Errorf("auth required, but not logged in")
 	} else if err != nil {
@@ -343,7 +374,7 @@ func runAccountUpdateHandle(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	client, err := loadAuthClient(ctx)
+	client, err := loadAuthClient(ctx, cmd)
 	if err == ErrNoAuthSession {
 		return fmt.Errorf("auth required, but not logged in")
 	} else if err != nil {
@@ -362,7 +393,7 @@ func runAccountUpdateHandle(ctx context.Context, cmd *cli.Command) error {
 
 func runAccountServiceAuth(ctx context.Context, cmd *cli.Command) error {
 
-	client, err := loadAuthClient(ctx)
+	client, err := loadAuthClient(ctx, cmd)
 	if err == ErrNoAuthSession {
 		return fmt.Errorf("auth required, but not logged in")
 	} else if err != nil {
@@ -389,7 +420,7 @@ func runAccountServiceAuth(ctx context.Context, cmd *cli.Command) error {
 
 	resp, err := comatproto.ServerGetServiceAuth(ctx, client, aud, expTimestamp, lxm)
 	if err != nil {
-		return fmt.Errorf("failed updating handle: %w", err)
+		return fmt.Errorf("failed requesting service auth: %w", err)
 	}
 
 	fmt.Println(resp.Token)
@@ -402,7 +433,7 @@ func runAccountServiceAuthOffline(ctx context.Context, cmd *cli.Command) error {
 	if privStr == "" {
 		return fmt.Errorf("private key must be provided")
 	}
-	privkey, err := crypto.ParsePrivateMultibase(privStr)
+	privkey, err := atcrypto.ParsePrivateMultibase(privStr)
 	if err != nil {
 		return fmt.Errorf("failed parsing private key: %w", err)
 	}
@@ -445,6 +476,12 @@ func runAccountServiceAuthOffline(ctx context.Context, cmd *cli.Command) error {
 }
 
 func runAccountCreate(ctx context.Context, cmd *cli.Command) error {
+	return createAccount(ctx, cmd, cmd.String("invite-code"))
+}
+
+// helper for creating a PDS account.
+// inviteCode is optional (ignored if empty string). any "invite-code" arg from cmd is ignored.
+func createAccount(ctx context.Context, cmd *cli.Command, inviteCode string) error {
 
 	// validate args
 	pdsHost := cmd.String("pds-host")
@@ -475,11 +512,10 @@ func runAccountCreate(ctx context.Context, cmd *cli.Command) error {
 		s := raw
 		params.Email = &s
 	}
-	raw = cmd.String("invite-code")
-	if raw != "" {
-		s := raw
-		params.InviteCode = &s
+	if inviteCode != "" {
+		params.InviteCode = &inviteCode
 	}
+
 	raw = cmd.String("recovery-key")
 	if raw != "" {
 		s := raw
@@ -487,20 +523,25 @@ func runAccountCreate(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	// create a new API client to connect to the account's PDS
-	xrpcc := xrpc.Client{
-		Host:      pdsHost,
-		UserAgent: userAgent(),
+	client := atclient.NewAPIClient(pdsHost)
+	client.Client = &http.Client{
+		Timeout:   30 * time.Second,
+		Transport: ssrf.PublicOnlyTransport(),
 	}
+	client.Headers.Set("User-Agent", userAgentString())
 
 	raw = cmd.String("service-auth")
 	if raw != "" && params.Did != nil {
-		xrpcc.Auth = &xrpc.AuthInfo{
-			Did:       *params.Did,
-			AccessJwt: raw,
+		// Hack to inject service auth token as one-time access token (any refresh would fail)
+		client.Auth = &atclient.PasswordAuth{
+			Session: atclient.PasswordSessionData{
+				AccountDID:  syntax.DID(*params.Did),
+				AccessToken: raw,
+			},
 		}
 	}
 
-	resp, err := comatproto.ServerCreateAccount(ctx, &xrpcc, params)
+	resp, err := comatproto.ServerCreateAccount(ctx, client, params)
 	if err != nil {
 		return fmt.Errorf("failed to create account: %w", err)
 	}

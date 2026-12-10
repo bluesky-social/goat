@@ -11,6 +11,9 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+// this can be set at build time with: -ldflags="-X 'main.version=X.Y.Z'"
+var version string
+
 func main() {
 	if err := run(os.Args); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
@@ -20,25 +23,38 @@ func main() {
 
 func run(args []string) error {
 
+	cmdVersion := versioninfo.Short()
+	if version != "" {
+		cmdVersion = version
+	}
+
 	app := cli.Command{
 		Name:    "goat",
 		Usage:   "Go AT protocol CLI tool",
-		Version: versioninfo.Short(),
+		Version: cmdVersion,
 		Flags: []cli.Flag{
 			&cli.StringFlag{
 				Name:    "log-level",
 				Usage:   "log verbosity level (eg: warn, info, debug)",
 				Sources: cli.EnvVars("GOAT_LOG_LEVEL", "GO_LOG_LEVEL", "LOG_LEVEL"),
 			},
+			&cli.StringFlag{
+				Name:    "plc-host",
+				Usage:   "method, hostname, and port of PLC directory",
+				Value:   "https://plc.directory",
+				Sources: cli.EnvVars("ATP_PLC_HOST"),
+			},
 		},
 	}
 	app.Commands = []*cli.Command{
-		cmdRecordGet,
+		cmdGet,
 		cmdRecordList,
 		cmdFirehose,
 		cmdResolve,
+		cmdXrpc,
 		cmdRepo,
 		cmdBlob,
+		cmdSpace,
 		cmdLex,
 		cmdAccount,
 		cmdPLC,
@@ -46,7 +62,9 @@ func run(args []string) error {
 		cmdRecord,
 		cmdSyntax,
 		cmdKey,
-		cmdPds,
+		cmdCar,
+		cmdStar,
+		cmdPDS,
 		cmdRelay,
 	}
 	return app.Run(context.Background(), args)

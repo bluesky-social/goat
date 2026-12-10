@@ -10,8 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bluesky-social/indigo/atproto/crypto"
-	"github.com/bluesky-social/indigo/atproto/identity"
+	"github.com/bluesky-social/indigo/atproto/atcrypto"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/bluesky-social/indigo/util"
 
@@ -26,7 +25,7 @@ var cmdPLC = &cli.Command{
 	Flags: []cli.Flag{
 		&cli.StringFlag{
 			Name:    "plc-host",
-			Usage:   "method, hostname, and port of PLC registry",
+			Usage:   "method, hostname, and port of PLC directory",
 			Value:   "https://plc.directory",
 			Sources: cli.EnvVars("ATP_PLC_HOST"),
 		},
@@ -90,6 +89,10 @@ var cmdPLC = &cli.Command{
 				&cli.StringFlag{
 					Name:  "atproto-key",
 					Usage: "atproto repo signing public key, in did:key format",
+				},
+				&cli.StringFlag{
+					Name:  "atproto-kem-key",
+					Usage: "atproto KEM public key, in did:key format",
 				},
 				&cli.StringFlag{
 					Name:  "pds",
@@ -160,6 +163,10 @@ var cmdPLC = &cli.Command{
 					Usage: "atproto repo signing public key, in did:key format",
 				},
 				&cli.StringFlag{
+					Name:  "atproto-kem-key",
+					Usage: "atproto KEM public key, in did:key format",
+				},
+				&cli.StringFlag{
 					Name:  "pds",
 					Usage: "atproto PDS service URL",
 				},
@@ -176,9 +183,7 @@ func runPLCHistory(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("need to provide account identifier as an argument")
 	}
 
-	dir := identity.BaseDirectory{
-		PLCURL: plcHost,
-	}
+	bdir := configBaseDirectory(cmd.String("plc-host"))
 
 	id, err := syntax.ParseAtIdentifier(s)
 	if err != nil {
@@ -195,7 +200,7 @@ func runPLCHistory(ctx context.Context, cmd *cli.Command) error {
 		if err != nil {
 			return err
 		}
-		did, err = dir.ResolveHandle(ctx, hdl)
+		did, err = bdir.ResolveHandle(ctx, hdl)
 		if err != nil {
 			return err
 		}
@@ -220,7 +225,7 @@ func runPLCHistory(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	// parse JSON and reformat for printing
-	var oplog []map[string]interface{}
+	var oplog []map[string]any
 	err = json.Unmarshal(respBytes, &oplog)
 	if err != nil {
 		return err
@@ -244,9 +249,7 @@ func runPLCData(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("need to provide account identifier as an argument")
 	}
 
-	dir := identity.BaseDirectory{
-		PLCURL: plcHost,
-	}
+	bdir := configBaseDirectory(cmd.String("plc-host"))
 
 	id, err := syntax.ParseAtIdentifier(s)
 	if err != nil {
@@ -263,7 +266,7 @@ func runPLCData(ctx context.Context, cmd *cli.Command) error {
 		if err != nil {
 			return err
 		}
-		did, err = dir.ResolveHandle(ctx, hdl)
+		did, err = bdir.ResolveHandle(ctx, hdl)
 		if err != nil {
 			return err
 		}
@@ -303,7 +306,7 @@ func runPLCDump(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", *userAgent())
+	req.Header.Set("User-Agent", userAgentString())
 	q := req.URL.Query()
 	q.Add("count", fmt.Sprintf("%d", size))
 	req.URL.RawQuery = q.Encode()
@@ -326,6 +329,7 @@ func runPLCDump(ctx context.Context, cmd *cli.Command) error {
 		if err != nil {
 			return err
 		}
+		resp.Body.Close()
 
 		lines := strings.Split(string(respBytes), "\n")
 		if len(lines) == 0 || (len(lines) == 1 && len(lines[0]) == 0) {
@@ -339,7 +343,7 @@ func runPLCDump(ctx context.Context, cmd *cli.Command) error {
 			if len(l) < 2 {
 				break
 			}
-			var op map[string]interface{}
+			var op map[string]any
 			err = json.Unmarshal([]byte(l), &op)
 			if err != nil {
 				return err
@@ -426,7 +430,7 @@ func runPLCGenesis(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	for _, rotationKey := range cmd.StringSlice("rotation-key") {
-		if _, err := crypto.ParsePublicDIDKey(rotationKey); err != nil {
+		if _, err := atcrypto.ParsePublicDIDKey(rotationKey); err != nil {
 			return err
 		}
 		op.RotationKeys = append(op.RotationKeys, rotationKey)
@@ -444,10 +448,18 @@ func runPLCGenesis(ctx context.Context, cmd *cli.Command) error {
 
 	atprotoKey := cmd.String("atproto-key")
 	if atprotoKey != "" {
-		if _, err := crypto.ParsePublicDIDKey(atprotoKey); err != nil {
+		if _, err := atcrypto.ParsePublicDIDKey(atprotoKey); err != nil {
 			return err
 		}
 		op.VerificationMethods["atproto"] = atprotoKey
+	}
+
+	atprotoKEMKey := cmd.String("atproto-kem-key")
+	if atprotoKEMKey != "" {
+		if _, err := atcrypto.ParsePublicDIDKey(atprotoKEMKey); err != nil {
+			return err
+		}
+		op.VerificationMethods["atproto_kem"] = atprotoKEMKey
 	}
 
 	pds := cmd.String("pds")
@@ -536,7 +548,7 @@ func runPLCSign(ctx context.Context, cmd *cli.Command) error {
 	// Note: we do not require that the op is currently unsigned.
 	// If it's already signed, we'll re-sign it.
 
-	privkey, err := crypto.ParsePrivateMultibase(privStr)
+	privkey, err := atcrypto.ParsePrivateMultibase(privStr)
 	if err != nil {
 		return err
 	}
@@ -608,7 +620,7 @@ func runPLCSubmit(ctx context.Context, cmd *cli.Command) error {
 
 	c := didplc.Client{
 		DirectoryURL: cmd.String("plc-host"),
-		UserAgent:    *userAgent(),
+		UserAgent:    userAgentString(),
 	}
 
 	if err = c.Submit(ctx, didString, op); err != nil {
@@ -675,7 +687,7 @@ func runPLCUpdate(ctx context.Context, cmd *cli.Command) error {
 
 	c := didplc.Client{
 		DirectoryURL: cmd.String("plc-host"),
-		UserAgent:    *userAgent(),
+		UserAgent:    userAgentString(),
 	}
 	op, err := fetchOpForUpdate(ctx, c, didString, prevCID)
 	if err != nil {
@@ -683,7 +695,7 @@ func runPLCUpdate(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	for _, rotationKey := range cmd.StringSlice("remove-rotation-key") {
-		if _, err := crypto.ParsePublicDIDKey(rotationKey); err != nil {
+		if _, err := atcrypto.ParsePublicDIDKey(rotationKey); err != nil {
 			return err
 		}
 		removeSuccess := false
@@ -699,7 +711,7 @@ func runPLCUpdate(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	for _, rotationKey := range cmd.StringSlice("add-rotation-key") {
-		if _, err := crypto.ParsePublicDIDKey(rotationKey); err != nil {
+		if _, err := atcrypto.ParsePublicDIDKey(rotationKey); err != nil {
 			return err
 		}
 		// prepend (Note: if adding multiple rotation keys at once, they'll end up in reverse order)
@@ -712,6 +724,7 @@ func runPLCUpdate(ctx context.Context, cmd *cli.Command) error {
 		if err != nil {
 			return err
 		}
+		parsedHandle = parsedHandle.Normalize()
 
 		// strip any existing at:// akas
 		// (someone might have some non-atproto akas, we will leave them untouched,
@@ -727,10 +740,18 @@ func runPLCUpdate(ctx context.Context, cmd *cli.Command) error {
 
 	atprotoKey := cmd.String("atproto-key")
 	if atprotoKey != "" {
-		if _, err := crypto.ParsePublicDIDKey(atprotoKey); err != nil {
+		if _, err := atcrypto.ParsePublicDIDKey(atprotoKey); err != nil {
 			return err
 		}
 		op.VerificationMethods["atproto"] = atprotoKey
+	}
+
+	atprotoKEMKey := cmd.String("atproto-kem-key")
+	if atprotoKEMKey != "" {
+		if _, err := atcrypto.ParsePublicDIDKey(atprotoKEMKey); err != nil {
+			return err
+		}
+		op.VerificationMethods["atproto_kem"] = atprotoKEMKey
 	}
 
 	pds := cmd.String("pds")

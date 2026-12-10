@@ -5,15 +5,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/bluesky-social/indigo/api/agnostic"
-	"github.com/bluesky-social/indigo/atproto/data"
-	"github.com/bluesky-social/indigo/atproto/identity"
+	"github.com/bluesky-social/indigo/atproto/atclient"
+	"github.com/bluesky-social/indigo/atproto/atdata"
 	"github.com/bluesky-social/indigo/atproto/lexicon"
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"github.com/bluesky-social/indigo/xrpc"
+	"github.com/bluesky-social/indigo/util/ssrf"
 
 	"github.com/urfave/cli/v3"
 )
@@ -36,18 +38,12 @@ var cmdLex = &cli.Command{
 			Action: runLexResolve,
 		},
 		&cli.Command{
+			// DEPRECATED
 			Name:      "parse",
 			Usage:     "parse and validate Lexicon schema files",
 			ArgsUsage: `<path>+`,
 			Flags:     []cli.Flag{},
 			Action:    runLexParse,
-		},
-		&cli.Command{
-			Name:      "publish",
-			Usage:     "add schema JSON files to atproto repo",
-			ArgsUsage: `<path>+`,
-			Flags:     []cli.Flag{},
-			Action:    runLexPublish,
 		},
 		&cli.Command{
 			Name:      "ls",
@@ -74,6 +70,15 @@ var cmdLex = &cli.Command{
 			},
 			Action: runLexValidate,
 		},
+		cmdLexStatus,
+		cmdLexLint,
+		cmdLexBreaking,
+		cmdLexDiff,
+		cmdLexPull,
+		cmdLexPublish,
+		cmdLexUnpublish,
+		cmdLexNew,
+		cmdLexCheckDNS,
 	},
 }
 
@@ -96,7 +101,7 @@ func loadSchemaFile(p string) (map[string]any, error) {
 	// TODO: additional validation?
 
 	// parse as raw data
-	d, err := data.UnmarshalJSON(b)
+	d, err := atdata.UnmarshalJSON(b)
 	if err != nil {
 		return nil, err
 	}
@@ -117,57 +122,6 @@ func runLexParse(ctx context.Context, cmd *cli.Command) error {
 	return nil
 }
 
-func runLexPublish(ctx context.Context, cmd *cli.Command) error {
-	if cmd.Args().Len() <= 0 {
-		return fmt.Errorf("require at least one path to publish")
-	}
-
-	xrpcc, err := loadAuthClient(ctx)
-	if err == ErrNoAuthSession {
-		return fmt.Errorf("auth required, but not logged in")
-	} else if err != nil {
-		return err
-	}
-
-	validateFlag := false
-
-	for _, path := range cmd.Args().Slice() {
-		recordVal, err := loadSchemaFile(path)
-		if err != nil {
-			return fmt.Errorf("failed to parse %s: %w", path, err)
-		}
-
-		recordVal["$type"] = "com.atproto.lexicon.schema"
-		val, ok := recordVal["id"]
-		if !ok {
-			return fmt.Errorf("missing NSID in Lexicon schema")
-		}
-		rawNSID, ok := val.(string)
-		if !ok {
-			return fmt.Errorf("missing NSID in Lexicon schema")
-		}
-		nsid, err := syntax.ParseNSID(rawNSID)
-		if err != nil {
-			return err
-		}
-		nsidStr := nsid.String()
-
-		resp, err := agnostic.RepoPutRecord(ctx, xrpcc, &agnostic.RepoPutRecord_Input{
-			Collection: "com.atproto.lexicon.schema",
-			Repo:       xrpcc.Auth.Did,
-			Record:     recordVal,
-			Rkey:       nsidStr,
-			Validate:   &validateFlag,
-		})
-		if err != nil {
-			return err
-		}
-
-		fmt.Printf("%s\t%s\n", resp.Uri, resp.Cid)
-	}
-	return nil
-}
-
 func runLexResolve(ctx context.Context, cmd *cli.Command) error {
 	raw := cmd.Args().First()
 	if raw == "" {
@@ -179,10 +133,9 @@ func runLexResolve(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
-
-	dir := identity.BaseDirectory{}
 	if cmd.Bool("did") {
-		did, err := dir.ResolveNSID(ctx, nsid)
+		bdir := configBaseDirectory(cmd.String("plc-host"))
+		did, err := bdir.ResolveNSID(ctx, nsid)
 		if err != nil {
 			return err
 		}
@@ -190,7 +143,9 @@ func runLexResolve(ctx context.Context, cmd *cli.Command) error {
 		return nil
 	}
 
-	data, err := lexicon.ResolveLexiconData(ctx, &dir, nsid)
+	dir := configDirectory(cmd.String("plc-host"))
+
+	data, err := lexicon.ResolveLexiconData(ctx, dir, nsid)
 	if err != nil {
 		return err
 	}
@@ -217,23 +172,26 @@ func runLexList(ctx context.Context, cmd *cli.Command) error {
 	}
 	authority := nsid.Authority()
 
-	dir := identity.BaseDirectory{}
-	did, err := dir.ResolveNSID(ctx, nsid)
+	bdir := configBaseDirectory(cmd.String("plc-host"))
+	did, err := bdir.ResolveNSID(ctx, nsid)
 	if err != nil {
 		return err
 	}
 
+	dir := configDirectory(cmd.String("plc-host"))
 	ident, err := dir.LookupDID(ctx, did)
 	if err != nil {
 		return err
 	}
 
 	// create a new API client to connect to the account's PDS
-	xrpcc := xrpc.Client{
-		Host:      ident.PDSEndpoint(),
-		UserAgent: userAgent(),
+	c := atclient.NewAPIClient(ident.PDSEndpoint())
+	c.Client = &http.Client{
+		Timeout:   30 * time.Second,
+		Transport: ssrf.PublicOnlyTransport(),
 	}
-	if xrpcc.Host == "" {
+	c.Headers.Set("User-Agent", userAgentString())
+	if c.Host == "" {
 		return fmt.Errorf("no PDS endpoint for identity")
 	}
 
@@ -242,7 +200,7 @@ func runLexList(ctx context.Context, cmd *cli.Command) error {
 	cursor := ""
 	for {
 		// collection string, cursor string, limit int64, repo string, reverse bool
-		resp, err := agnostic.RepoListRecords(ctx, &xrpcc, "com.atproto.lexicon.schema", cursor, 100, ident.DID.String(), false)
+		resp, err := agnostic.RepoListRecords(ctx, c, "com.atproto.lexicon.schema", cursor, 100, ident.DID.String(), false)
 		if err != nil {
 			return err
 		}
@@ -277,7 +235,7 @@ func runLexValidate(ctx context.Context, cmd *cli.Command) error {
 
 	var nsid syntax.NSID
 	var recordData map[string]any
-	dir := identity.BaseDirectory{}
+	dir := configBaseDirectory(cmd.String("plc-host"))
 	cat := lexicon.NewResolvingCatalog()
 
 	var flags lexicon.ValidateFlags = 0
@@ -316,22 +274,25 @@ func runLexValidate(ctx context.Context, cmd *cli.Command) error {
 			return err
 		}
 
-		rawNSID, err := data.ExtractTypeJSON(recordBytes)
+		rawNSID, err := atdata.ExtractTypeJSON(recordBytes)
 		if err != nil {
-			return err
+			return fmt.Errorf("failed to parse '$type' from record data: %w", err)
+		}
+		if rawNSID == "" {
+			return fmt.Errorf("failed to parse '$type' from record data: empty or undefined")
 		}
 		nsid, err = syntax.ParseNSID(rawNSID)
 		if err != nil {
-			return err
+			return fmt.Errorf("failed to parse '$type' from record data: %w", err)
 		}
 
-		recordData, err = data.UnmarshalJSON(recordBytes)
+		recordData, err = atdata.UnmarshalJSON(recordBytes)
 		if err != nil {
-			return err
+			return fmt.Errorf("failed to parse record data: %w", err)
 		}
 	}
 
-	if err := lexicon.ValidateRecord(&cat, recordData, nsid.String(), flags); err != nil {
+	if err := lexicon.ValidateRecord(cat, recordData, nsid.String(), flags); err != nil {
 		return err
 	}
 	fmt.Printf("valid %s record\n", nsid)

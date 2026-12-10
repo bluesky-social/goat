@@ -1,27 +1,23 @@
 `goat`: Go AT protocol CLI tool
 ===============================
 
-This is a re-implementation of [adenosine-cli](https://gitlab.com/bnewbold/adenosine/-/tree/main/adenosine-cli?ref_type=heads) in golang.
-
+This is a general purpose [atproto](https://atproto.com) CLI tool, sort of like `curl`. You can fetch `at://` URIs, monitor the full-network firehose, migrate accounts, administer PDS instances, and more.
 
 ## Install
+
+If you use [homebrew](https://formulae.brew.sh/formula/goat), you can install directly:
+
+```bash
+brew install goat
+```
+
+Pre-built binaries and Debian/Ubuntu packages are available under [Releases](https://github.com/bluesky-social/goat/releases/tag/v0.2.0).
 
 If you have the Go toolchain installed and configured correctly, you can directly build and install the tool for your local account:
 
 ```bash
 go install github.com/bluesky-social/goat@latest
 ```
-
-A more manual way to install is:
-
-```bash
-git clone https://github.com/bluesky-social/goat
-go build .
-sudo cp goat /usr/local/bin
-```
-
-The intention is to also provide a Homebrew "cask" and Debian/Ubuntu packages.
-
 
 ## Usage
 
@@ -34,9 +30,9 @@ goat help bsky
 # etc
 ```
 
-Most commands use public APIs are don't require authentication. Some commands, like creating records, require an atproto account. You can log in using an "app password" with `goat account login -u <handle> -p <app-password>`.
+Most commands use public APIs and don't require authentication. Some commands, like creating records, require an atproto account. You can log in using an "app password" with `goat account login -u <handle> -p <password>`.
 
-WARNING: `goat` will store both the app password and authentication tokens in the current users home directory, in cleartext. `goat logout` will wipe the file. Intention is to eventually support configuration via environment variables to keep sensitive state in a password manager or otherwise not-cleartext-on-disk.
+WARNING: `goat` will store both the app password and authentication tokens in the current users home directory, in cleartext. `goat account logout` will wipe the file. Intention is to eventually support configuration via environment variables to keep sensitive state in a password manager or otherwise not-cleartext-on-disk.
 
 Some commands output JSON, and you can use tools like `jq` to process them.
 
@@ -100,7 +96,8 @@ Make a public snapshot of your account:
 $ goat repo export jay.bsky.team
 downloading from https://morel.us-east.host.bsky.network to: jay.bsky.team.20240811183155.car
 
-$ downloading blobs to: jay.bsky.team_blobs
+$ goat blob export jay.bsky.team 
+downloading blobs to: jay.bsky.team_blobs
 jay.bsky.team_blobs/bafkreia2x4faux5y7v7v54yl5ebkbaek7z7nhmsd4cooubz3yj4zox34cq	downloaded
 jay.bsky.team_blobs/bafkreia3qgbww7odprmysd6jcyxoh5sczkwoxinnmzpsp73gs623fqfm3a	downloaded
 jay.bsky.team_blobs/bafkreia3rgnywdrysy65vid42ulyno2cybxhxrn3ragm7cw3smmsxzvbs4	downloaded
@@ -164,6 +161,114 @@ A minimal bsky posting interface, requires account login:
 
 ```bash
 $ goat bsky post "hello from goat"
+```
+
+The `xrpc` command can be used to make HTTP API calls. These can be authenticated (eg, proxy via PDS), or direct to hostnames:
+
+```bash
+# call an XRPC endpoint (HTTP GET) on an unauthenticated host
+$ goat xrpc query https://public.api.bsky.app app.bsky.actor.getProfile actor==atproto.com
+
+# make an authenticated PDS proxy call (HTTP GET) to a remote XRPC service, identified by DID service reference, and with a custom label header set
+$ goat xrpc query did:web:api.bsky.app#bsky_appview app.bsky.actor.getProfile actor==atproto.com Atproto-Accept-Labelers:did:plc:d2mkddsbmnrgr3domzg5qexf
+
+# make an authenticated XRPC call (HTTP POST) to the authenticated user's PDS instance. in this case, upload a blob from a file, with mediatype specified
+# note that 'goat blob upload' provides the same functionality
+goat xrpc procedure @pds com.atproto.repo.uploadBlob Content-Type:image/png - < ./image.png
+
+# make an authenticated XRPC call to the PDS. in this case, create a dummy record, demonstrating how to construct trequest body fields via args
+# note that 'goat record create' provides the same functionality
+goat xrpc procedure @pds com.atproto.repo.createRecord repo=did:plc:abc123 collection=example.nsid.record rkey=goat01 validate:=false 'record:={"text": "hello"}'
+```
+
+JSON responses are pretty-printed, including `application/*+json` responses. If
+`Content-Type` is absent, the response is assumed to be JSON. Other response
+types are streamed unchanged to stdout; redirect to a file or pipe to save them.
+Without an output option, non-JSON responses are refused when stdout is a terminal;
+the warning includes the MIME type.
+
+Use `-o FILE` or `--output FILE` to save the raw response body, replacing any
+existing file. Use `-o -` or `--output -` to write the raw body to stdout,
+including a terminal. Explicit output options bypass JSON formatting and HTTP
+header display. Place options before the positional method and service arguments.
+
+```bash
+# save a proxied MP4 response without modifying its bytes
+goat xrpc -o clip.mp4 query 'did:web:fairway.iameli.link#streamplace' \
+  place.stream.live.getClip 'streamer==scumb.ag' \
+  'start==2026-10-13T22:42:05.114Z' 'end==2026-10-13T22:42:10.114Z'
+```
+
+## Lexicon Development
+
+In a project directory, download some existing schemas, which will get saved as JSON files in `./lexicons/`:
+
+```
+$ goat lex pull com.atproto.repo.strongRef com.atproto.moderation. app.bsky.actor.profile
+ 🟢 com.atproto.repo.strongRef
+ 🟢 com.atproto.moderation.defs
+ 🟢 com.atproto.moderation.createReport
+ 🟢 app.bsky.actor.profile
+```
+
+Create a new record schema and edit it:
+
+```
+$ goat lex new record dev.project.thing
+
+$ $EDITOR ./lexicons/dev/project/thing.json
+```
+
+Lint all local lexicons:
+
+```
+$ goat lex lint
+ 🟢 lexicons/app/bsky/actor/profile.json
+ 🟢 lexicons/com/atproto/moderation/createReport.json
+ 🟢 lexicons/com/atproto/moderation/defs.json
+ 🟢 lexicons/com/atproto/repo/strongRef.json
+ 🟡 lexicons/dev/project/thing.json
+    [missing-primary-description]: primary type missing a description
+```
+
+Check for differences against the live network, both for local edits or remote changes:
+
+```
+$ goat lex status
+```
+
+If you edited an existing schema, check schema evolution rules against the published version:
+
+```
+$ goat lex breaking
+ 🟡 app.bsky.actor.profile
+    [object-required]: required fields change (main)
+ 🟢 com.atproto.repo.strongRef
+```
+
+Check DNS configuration before publishing to new Lexicon namespaces:
+
+```
+$ goat lex check-dns
+Some lexicon NSIDs did not resolve via DNS:
+
+    dev.project.*
+
+To make these resolve, add DNS TXT entries like:
+
+    _lexicon.project.dev	TXT	"did=did:web:lex.example.com"
+
+(substituting your account DID for the example value)
+
+Note that DNS management interfaces commonly require only the sub-domain parts of a name, not the full registered domain.
+```
+
+When ready, publish new or updated Lexicons:
+
+```
+# login with 'goat account login', or provide env vars (GOAT_USERNAME="user.example.com" and GOAT_PASSWORD="...")
+$ goat lex publish
+ 🟢 dev.project.thing
 ```
 
 ## License

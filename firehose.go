@@ -10,11 +10,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
-	"github.com/bluesky-social/indigo/atproto/data"
+	"github.com/bluesky-social/indigo/atproto/atdata"
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/repo"
 	"github.com/bluesky-social/indigo/atproto/syntax"
@@ -98,13 +99,11 @@ func runFirehose(ctx context.Context, cmd *cli.Command) error {
 	slog.SetDefault(configLogger(cmd, os.Stderr))
 
 	// main thing is skipping handle verification
-	bdir := identity.BaseDirectory{
-		SkipHandleVerification: true,
-		TryAuthoritativeDNS:    false,
-		SkipDNSDomainSuffixes:  []string{".bsky.social"},
-		UserAgent:              *userAgent(),
-	}
-	cdir := identity.NewCacheDirectory(&bdir, 1_000_000, time.Hour*24, time.Minute*2, time.Minute*5)
+	bdir := configBaseDirectory(cmd.String("plc-host"))
+	bdir.SkipHandleVerification = true
+	bdir.TryAuthoritativeDNS = false
+	bdir.SkipDNSDomainSuffixes = []string{".bsky.social"}
+	cdir := identity.NewCacheDirectory(bdir, 1_000_000, time.Hour*24, time.Minute*2, time.Minute*5)
 
 	gfc := GoatFirehoseConsumer{
 		OpsMode:          cmd.Bool("ops"),
@@ -115,7 +114,7 @@ func runFirehose(ctx context.Context, cmd *cli.Command) error {
 		VerifyBasic:      cmd.Bool("verify-basic"),
 		VerifySig:        cmd.Bool("verify-sig"),
 		VerifyMST:        cmd.Bool("verify-mst"),
-		Dir:              &cdir,
+		Dir:              cdir,
 	}
 
 	var relayHost string
@@ -151,7 +150,7 @@ func runFirehose(ctx context.Context, cmd *cli.Command) error {
 	}
 	urlString := u.String()
 	con, _, err := dialer.Dial(urlString, http.Header{
-		"User-Agent": []string{*userAgent()},
+		"User-Agent": []string{userAgentString()},
 	})
 	if err != nil {
 		return fmt.Errorf("subscribing to firehose failed (dialing): %w", err)
@@ -216,7 +215,7 @@ func (gfc *GoatFirehoseConsumer) handleIdentityEvent(ctx context.Context, evt *c
 	if gfc.Quiet {
 		return nil
 	}
-	out := make(map[string]interface{})
+	out := make(map[string]any)
 	out["type"] = "identity"
 	out["payload"] = evt
 	b, err := json.Marshal(out)
@@ -236,7 +235,7 @@ func (gfc *GoatFirehoseConsumer) handleAccountEvent(ctx context.Context, evt *co
 	if gfc.Quiet {
 		return nil
 	}
-	out := make(map[string]interface{})
+	out := make(map[string]any)
 	out["type"] = "account"
 	out["payload"] = evt
 	b, err := json.Marshal(out)
@@ -266,7 +265,7 @@ func (gfc *GoatFirehoseConsumer) handleSyncEvent(ctx context.Context, evt *comat
 	if !gfc.Blocks {
 		evt.Blocks = nil
 	}
-	out := make(map[string]interface{})
+	out := make(map[string]any)
 	out["type"] = "sync"
 	out["commit"] = commit.AsData() // NOTE: funky, but helpful, to include this in output
 	out["payload"] = evt
@@ -368,11 +367,8 @@ func (gfc *GoatFirehoseConsumer) handleCommitEvent(ctx context.Context, evt *com
 				return nil
 			}
 			collection := parts[0]
-			for _, c := range gfc.CollectionFilter {
-				if c == collection {
-					keep = true
-					break
-				}
+			if slices.Contains(gfc.CollectionFilter, collection) {
+				keep = true
 			}
 			if keep {
 				break
@@ -386,7 +382,7 @@ func (gfc *GoatFirehoseConsumer) handleCommitEvent(ctx context.Context, evt *com
 	if !gfc.Blocks {
 		evt.Blocks = nil
 	}
-	out := make(map[string]interface{})
+	out := make(map[string]any)
 	out["type"] = "commit"
 	out["payload"] = evt
 	b, err := json.Marshal(out)
@@ -417,23 +413,18 @@ func (gfc *GoatFirehoseConsumer) handleCommitEventOps(ctx context.Context, evt *
 			logger.Error("invalid path in repo op", "eventKind", op.Action, "path", op.Path)
 			return nil
 		}
-		logger = logger.With("eventKind", op.Action, "collection", collection, "rkey", rkey)
+		oplogger := logger.With("eventKind", op.Action, "collection", collection, "rkey", rkey)
 
 		if len(gfc.CollectionFilter) > 0 {
-			keep := false
-			for _, c := range gfc.CollectionFilter {
-				if collection.String() == c {
-					keep = true
-					break
-				}
-			}
+			keep := slices.Contains(gfc.CollectionFilter, collection.String())
 			if !keep {
 				continue
 			}
 		}
 
-		out := make(map[string]interface{})
+		out := make(map[string]any)
 		out["seq"] = evt.Seq
+		out["repo"] = evt.Repo
 		out["rev"] = evt.Rev
 		out["time"] = evt.Time
 		out["collection"] = collection
@@ -448,18 +439,18 @@ func (gfc *GoatFirehoseConsumer) handleCommitEventOps(ctx context.Context, evt *
 			// read the record bytes from blocks, and verify CID
 			recBytes, rc, err := rr.GetRecordBytes(ctx, coll, rkey)
 			if err != nil {
-				logger.Error("reading record from event blocks (CAR)", "err", err)
+				oplogger.Error("reading record from event blocks (CAR)", "err", err)
 				break
 			}
 			if op.Cid == nil || lexutil.LexLink(*rc) != *op.Cid {
-				logger.Error("mismatch between commit op CID and record block", "recordCID", rc, "opCID", op.Cid)
+				oplogger.Error("mismatch between commit op CID and record block", "recordCID", rc, "opCID", op.Cid)
 				break
 			}
 
 			out["action"] = op.Action
-			d, err := data.UnmarshalCBOR(recBytes)
+			d, err := atdata.UnmarshalCBOR(recBytes)
 			if err != nil {
-				slog.Warn("failed to parse record CBOR")
+				oplogger.Warn("failed to parse record CBOR")
 				continue
 			}
 			out["cid"] = op.Cid.String()
@@ -481,7 +472,7 @@ func (gfc *GoatFirehoseConsumer) handleCommitEventOps(ctx context.Context, evt *
 				fmt.Println(string(b))
 			}
 		default:
-			logger.Error("unexpected record op kind")
+			oplogger.Error("unexpected record op kind")
 		}
 	}
 	return nil
