@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"time"
 
@@ -188,6 +190,7 @@ func runAccountMigrate(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	slog.Info("migrating blobs")
+	blobClient := blobDownloadClient(oldClient)
 	blobCursor := ""
 	for {
 		listResp, err := comatproto.SyncListBlobs(ctx, oldClient, blobCursor, did.String(), 100, "")
@@ -195,7 +198,7 @@ func runAccountMigrate(ctx context.Context, cmd *cli.Command) error {
 			return fmt.Errorf("failed listing blobs: %w", err)
 		}
 		for _, blobCID := range listResp.Cids {
-			blobBytes, err := comatproto.SyncGetBlob(ctx, oldClient, blobCID, did.String())
+			blobBytes, err := comatproto.SyncGetBlob(ctx, blobClient, blobCID, did.String())
 			if err != nil {
 				slog.Warn("failed downloading blob", "cid", blobCID, "err", err)
 				continue
@@ -268,4 +271,24 @@ func runAccountMigrate(ctx context.Context, cmd *cli.Command) error {
 
 	slog.Info("account migration completed")
 	return nil
+}
+
+// Returns a copy of the client for getBlob requests, which drops the Authorization header on a redirect to another host.
+//
+// A PDS may answer getBlob with a redirect to a presigned object storage URL, and object stores reject presigned requests which also carry an Authorization header. The default policy in net/http keeps the header when the redirect goes to a subdomain of the original host, or to the same hostname on another port.
+func blobDownloadClient(c *atclient.APIClient) *atclient.APIClient {
+	httpClient := *c.Client
+	httpClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		// same limit as the net/http default policy
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		if req.URL.Host != via[0].URL.Host {
+			req.Header.Del("Authorization")
+		}
+		return nil
+	}
+	out := *c
+	out.Client = &httpClient
+	return &out
 }
