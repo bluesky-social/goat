@@ -96,6 +96,7 @@ There are a few known issues that need to be addressed:
 - 'lex lint' filtering by lint name and level
 - command to compute blob metadata for local files
 - flag to resolve handles when listing PDS accounts
+- `PDS_ENV_FILE` env var to override the default `/pds/pds.env` lookup path used by `goat pds admin` for `PDS_ADMIN_PASSWORD`
 
 ### Changed
 
