@@ -168,11 +168,10 @@ func runPDSAccountList(ctx context.Context, cmd *cli.Command) error {
 
 func runPDSAccountStatus(ctx context.Context, cmd *cli.Command) error {
 
-	pdsHost := cmd.String("pds-host")
-	if pdsHost == "" {
-		return fmt.Errorf("need to provide PDS host URL")
+	pdsHost, err := pdsHostArg(cmd)
+	if err != nil {
+		return err
 	}
-
 	didStr := cmd.Args().First()
 	if didStr == "" {
 		return fmt.Errorf("need to provide account DID as argument")
