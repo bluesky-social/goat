@@ -101,6 +101,7 @@ func runFirehose(ctx context.Context, cmd *cli.Command) error {
 		identity.WithSkipHandleVerification(true),
 		identity.WithUserAgent(userAgentString()),
 		identity.WithPLCURL(cmd.String("plc-host")),
+		identity.WithCacheCapacity(1_000_000),
 	)
 
 	gfc := GoatFirehoseConsumer{

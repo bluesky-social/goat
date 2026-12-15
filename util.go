@@ -49,6 +49,8 @@ func configHTTPClient(timeout time.Duration, knownHost bool) *http.Client {
 func configBaseDirectory(plcHost string) *identity.BaseDirectory {
 	bdir := identity.NewBaseDirectory(
 		identity.WithPLCURL(plcHost),
+		identity.WithHTTPTimeout(30*time.Second),
+		identity.WithPLCTimeout(30*time.Second),
 		identity.WithUserAgent(userAgentString()),
 	)
 	return bdir
