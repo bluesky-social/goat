@@ -95,7 +95,7 @@ func runPDSDescribe(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 	client := atclient.NewAPIClient(pdsHost)
-	client.Client = pdsHTTPClient(30*time.Second, true)
+	client.Client = configHTTPClient(30*time.Second, true)
 	client.Headers.Set("User-Agent", userAgentString())
 
 	resp, err := comatproto.ServerDescribeServer(ctx, client)
@@ -119,7 +119,7 @@ func runPDSAccountList(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 	client := atclient.NewAPIClient(pdsHost)
-	client.Client = pdsHTTPClient(30*time.Second, true)
+	client.Client = configHTTPClient(30*time.Second, true)
 	client.Headers.Set("User-Agent", userAgentString())
 	dir := identity.DefaultDirectory()
 
@@ -187,7 +187,7 @@ func runPDSAccountStatus(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	client := atclient.NewAPIClient(pdsHost)
-	client.Client = pdsHTTPClient(30*time.Second, true)
+	client.Client = configHTTPClient(30*time.Second, true)
 	client.Headers.Set("User-Agent", userAgentString())
 
 	r, err := comatproto.SyncGetRepoStatus(ctx, client, did.String())
