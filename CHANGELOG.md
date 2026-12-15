@@ -4,6 +4,12 @@
 All notable changes to this project will be documented in this file. The format
 is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [UNRELEASED]
+
+### Fixed
+
+- pds admin account create: use pre-configured non-SSRF client
+
 ## [0.3.0-beta] - 2026-12-06
 
 This release adds basic spaces support (`goat space ...`). See SPACES.md for details.

@@ -6,8 +6,10 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/atproto/atclient"
@@ -171,7 +173,12 @@ var cmdPDSAdmin = &cli.Command{
 	},
 }
 
-func NewPDSAdminClient(cmd *cli.Command) (*atclient.APIClient, error) {
+func pdsAdminClient(cmd *cli.Command) (*atclient.APIClient, error) {
+	pdsHost := cmd.String("pds-host")
+	if !strings.Contains(pdsHost, "://") {
+		return nil, fmt.Errorf("PDS host is not a url: %s", pdsHost)
+	}
+
 	adminPass := cmd.String("admin-password")
 	if adminPass == "" {
 		// try reading from PDS env file (if we are on PDS host or docker container)
@@ -191,7 +198,13 @@ func NewPDSAdminClient(cmd *cli.Command) (*atclient.APIClient, error) {
 	if adminPass == "" {
 		return nil, fmt.Errorf("PDS admin password required")
 	}
-	c := atclient.NewAdminClient(cmd.String("pds-host"), adminPass)
+	c := atclient.NewAdminClient(pdsHost, adminPass)
+	c.Client = &http.Client{
+		// longer timeout for admin commands
+		Timeout: 60 * time.Second,
+		// NOTE: intentionally no SSRF protection for localhost admin
+	}
+	c.Headers.Set("User-Agent", userAgentString())
 	return c, nil
 }
 
@@ -208,7 +221,7 @@ func runPDSAdminAccountTakedown(ctx context.Context, cmd *cli.Command) error {
 
 	reversal := cmd.Bool("reverse")
 
-	client, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -231,7 +244,7 @@ func runPDSAdminAccountTakedown(ctx context.Context, cmd *cli.Command) error {
 
 func runPDSAdminAccountList(ctx context.Context, cmd *cli.Command) error {
 
-	client, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -281,7 +294,7 @@ func runPDSAdminAccountDelete(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	client, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -302,7 +315,7 @@ func runPDSAdminAccountInfo(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	client, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -330,7 +343,7 @@ func runPDSAdminAccountUpdate(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	client, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -378,7 +391,7 @@ func runPDSAdminAccountResetPassword(ctx context.Context, cmd *cli.Command) erro
 		return err
 	}
 
-	client, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -412,7 +425,7 @@ func runPDSAdminBlobStatus(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	client, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -447,7 +460,7 @@ func runPDSAdminBlobPurge(ctx context.Context, cmd *cli.Command) error {
 
 	reversal := cmd.Bool("reverse")
 
-	client, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -470,7 +483,7 @@ func runPDSAdminBlobPurge(ctx context.Context, cmd *cli.Command) error {
 
 func runPDSAdminCreateInvites(ctx context.Context, cmd *cli.Command) error {
 
-	client, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -488,17 +501,20 @@ func runPDSAdminCreateInvites(ctx context.Context, cmd *cli.Command) error {
 }
 
 func runPDSAdminAccountCreate(ctx context.Context, cmd *cli.Command) error {
-	adminClient, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
 
-	inviteResp, err := comatproto.ServerCreateInviteCode(ctx, adminClient, &comatproto.ServerCreateInviteCode_Input{
+	inviteResp, err := comatproto.ServerCreateInviteCode(ctx, client, &comatproto.ServerCreateInviteCode_Input{
 		UseCount: 1,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to create invite code: %w", err)
 	}
 
-	return createAccount(ctx, cmd, inviteResp.Code)
+	// wipe the auth part of the admin client. the createAccount endpoint doesn't actually work with admin auth
+	client.Auth = nil
+
+	return createAccount(ctx, cmd, client, inviteResp.Code)
 }
