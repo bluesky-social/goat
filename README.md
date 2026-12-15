@@ -141,7 +141,7 @@ $ goat firehose --account-events | jq .payload.handle
 [...]
 
 # text of posts (empty lines for post-deletions)
-$ goat firehose - app.bsky.feed.post --ops | jq .record.text
+$ goat firehose -c app.bsky.feed.post --ops | jq .record.text
 [...]
 
 # sample ratio of languages in current posts
