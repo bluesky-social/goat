@@ -6,7 +6,7 @@ toolchain go1.27.3
 
 require (
 	github.com/adrg/xdg v0.5.3
-	github.com/bluesky-social/indigo v0.0.0-20261126035822-0cd86484540e
+	github.com/bluesky-social/indigo v0.0.0-20261214211523-cec4b30e1f7b
 	github.com/did-method-plc/go-didplc v0.0.0-20251009212921-7b7a252b8019
 	github.com/earthboundkid/versioninfo/v2 v2.24.1
 	github.com/gorilla/websocket v1.5.3
