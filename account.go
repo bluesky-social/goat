@@ -476,18 +476,29 @@ func runAccountServiceAuthOffline(ctx context.Context, cmd *cli.Command) error {
 }
 
 func runAccountCreate(ctx context.Context, cmd *cli.Command) error {
-	return createAccount(ctx, cmd, cmd.String("invite-code"))
-}
-
-// helper for creating a PDS account.
-// inviteCode is optional (ignored if empty string). any "invite-code" arg from cmd is ignored.
-func createAccount(ctx context.Context, cmd *cli.Command, inviteCode string) error {
-
-	// validate args
 	pdsHost := cmd.String("pds-host")
 	if !strings.Contains(pdsHost, "://") {
 		return fmt.Errorf("PDS host is not a url: %s", pdsHost)
 	}
+
+	// create a new API client to connect to the account's PDS
+	client := atclient.NewAPIClient(pdsHost)
+	client.Client = &http.Client{
+		Timeout:   30 * time.Second,
+		Transport: ssrf.PublicOnlyTransport(),
+	}
+	client.Headers.Set("User-Agent", userAgentString())
+	return createAccount(ctx, cmd, client, cmd.String("invite-code"))
+}
+
+// Helper for creating a new account on an indicated PDS host, based on args.
+//
+// 'client' is a pre-configured APIClient connected to the PDS host.
+//
+// 'inviteCode' is optional (ignored if empty string). any "invite-code" arg from cmd is ignored.
+func createAccount(ctx context.Context, cmd *cli.Command, client *atclient.APIClient, inviteCode string) error {
+
+	// validate args
 	handle := cmd.String("handle")
 	_, err := syntax.ParseHandle(handle)
 	if err != nil {
@@ -521,14 +532,6 @@ func createAccount(ctx context.Context, cmd *cli.Command, inviteCode string) err
 		s := raw
 		params.RecoveryKey = &s
 	}
-
-	// create a new API client to connect to the account's PDS
-	client := atclient.NewAPIClient(pdsHost)
-	client.Client = &http.Client{
-		Timeout:   30 * time.Second,
-		Transport: ssrf.PublicOnlyTransport(),
-	}
-	client.Headers.Set("User-Agent", userAgentString())
 
 	raw = cmd.String("service-auth")
 	if raw != "" && params.Did != nil {
