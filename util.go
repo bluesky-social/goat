@@ -38,6 +38,17 @@ func configDirectory(plcHost string) identity.Directory {
 	return dir
 }
 
+// HTTP client for talking to a PDS. If the host was supplied by the operator (eg, via --pds-host or a command argument), it is trusted and may be a private or loopback address, such as a PDS on localhost. Otherwise the host was discovered via identity resolution and is untrusted, so connections are restricted to public addresses (SSRF protection).
+func pdsHTTPClient(timeout time.Duration, operatorSupplied bool) *http.Client {
+	if operatorSupplied {
+		return &http.Client{Timeout: timeout}
+	}
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: ssrf.PublicOnlyTransport(),
+	}
+}
+
 // helper to configure a BaseDirectory (eg, for direct resolution w/o "lookup")
 func configBaseDirectory(plcHost string) *identity.BaseDirectory {
 	bdir := identity.BaseDirectory{

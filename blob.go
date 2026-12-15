@@ -94,7 +94,8 @@ func runBlobExport(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	pdsHost := cmd.String("pds-host")
-	if pdsHost == "" {
+	operatorSupplied := pdsHost != ""
+	if !operatorSupplied {
 		pdsHost = ident.PDSEndpoint()
 	}
 	if pdsHost == "" {
@@ -103,11 +104,8 @@ func runBlobExport(ctx context.Context, cmd *cli.Command) error {
 
 	// create a new API client to connect to the account's PDS
 	client := atclient.NewAPIClient(pdsHost)
-	client.Client = &http.Client{
-		// longer for big blobs
-		Timeout:   300 * time.Second,
-		Transport: ssrf.PublicOnlyTransport(),
-	}
+	// longer timeout for big blobs
+	client.Client = pdsHTTPClient(300*time.Second, operatorSupplied)
 	client.Headers.Set("User-Agent", userAgentString())
 
 	topDir := cmd.String("output")
@@ -211,17 +209,15 @@ func runBlobDownload(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	pdsHost := cmd.String("pds-host")
-	if pdsHost == "" {
+	operatorSupplied := pdsHost != ""
+	if !operatorSupplied {
 		pdsHost = ident.PDSEndpoint()
 	}
 
 	// create a new API client to connect to the account's PDS
 	client := atclient.NewAPIClient(pdsHost)
-	client.Client = &http.Client{
-		// longer for big blobs
-		Timeout:   300 * time.Second,
-		Transport: ssrf.PublicOnlyTransport(),
-	}
+	// longer timeout for big blobs
+	client.Client = pdsHTTPClient(300*time.Second, operatorSupplied)
 	client.Headers.Set("User-Agent", userAgentString())
 
 	blobPath := cmd.String("output")

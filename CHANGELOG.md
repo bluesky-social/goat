@@ -9,6 +9,7 @@ is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Fixed
 
 - pds admin account create: use pre-configured non-SSRF client
+- explicit `--pds-host` (or `PDS_HOST`) overrides SSRF protections for other commands
 
 ## [0.3.0-beta] - 2026-12-06
 
