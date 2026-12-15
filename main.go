@@ -54,7 +54,8 @@ func run(args []string) error {
 		cmdXrpc,
 		cmdRepo,
 		cmdBlob,
-		cmdSpace,
+		// TODO: enable spaces support
+		//cmdSpace,
 		cmdLex,
 		cmdAccount,
 		cmdPLC,
