@@ -16,6 +16,7 @@ Note: this release does not include spaces sub-command.
 ### Changed
 
 - updated indigo dependency
+- by default handle DNS TXT resolution will not attempt authoritative DNS fallback
 
 ## [0.3.0-beta] - 2026-12-06
 

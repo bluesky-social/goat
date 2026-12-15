@@ -25,6 +25,8 @@ import (
 func configDirectory(plcHost string) identity.Directory {
 	dir := identity.NewDirectory(
 		identity.WithPLCURL(plcHost),
+		identity.WithHTTPTimeout(30*time.Second),
+		identity.WithPLCTimeout(30*time.Second),
 		identity.WithUserAgent(userAgentString()),
 	)
 	return dir
@@ -58,9 +60,7 @@ func resolveIdent(ctx context.Context, cmd *cli.Command, arg string) (*identity.
 		return nil, err
 	}
 
-	dir := identity.NewDirectory(
-		identity.WithPLCURL(cmd.String("plc-host")),
-	)
+	dir := configDirectory(cmd.String("plc-host"))
 	return dir.Lookup(ctx, id)
 }
 

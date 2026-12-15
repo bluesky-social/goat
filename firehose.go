@@ -12,7 +12,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"time"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/atproto/atdata"
@@ -98,12 +97,11 @@ func runFirehose(ctx context.Context, cmd *cli.Command) error {
 
 	slog.SetDefault(configLogger(cmd, os.Stderr))
 
-	// main thing is skipping handle verification
-	bdir := configBaseDirectory(cmd.String("plc-host"))
-	bdir.SkipHandleVerification = true
-	bdir.TryAuthoritativeDNS = false
-	bdir.SkipDNSDomainSuffixes = []string{".bsky.social"}
-	cdir := identity.NewCacheDirectory(bdir, 1_000_000, time.Hour*24, time.Minute*2, time.Minute*5)
+	dir := identity.NewDirectory(
+		identity.WithSkipHandleVerification(true),
+		identity.WithUserAgent(userAgentString()),
+		identity.WithPLCURL(cmd.String("plc-host")),
+	)
 
 	gfc := GoatFirehoseConsumer{
 		OpsMode:          cmd.Bool("ops"),
@@ -114,7 +112,7 @@ func runFirehose(ctx context.Context, cmd *cli.Command) error {
 		VerifyBasic:      cmd.Bool("verify-basic"),
 		VerifySig:        cmd.Bool("verify-sig"),
 		VerifyMST:        cmd.Bool("verify-mst"),
-		Dir:              cdir,
+		Dir:              dir,
 	}
 
 	var relayHost string
