@@ -9,7 +9,6 @@ import (
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/atproto/atclient"
-	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
 	"github.com/urfave/cli/v3"
@@ -121,7 +120,7 @@ func runPDSAccountList(ctx context.Context, cmd *cli.Command) error {
 	client := atclient.NewAPIClient(pdsHost)
 	client.Client = configHTTPClient(30*time.Second, true)
 	client.Headers.Set("User-Agent", userAgentString())
-	dir := identity.DefaultDirectory()
+	dir := configDirectory(cmd.String("plc-host"))
 
 	cursor := ""
 	var size int64 = 500

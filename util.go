@@ -23,18 +23,10 @@ import (
 
 // helper to configure identity directory with PLC host (from env var) and user agent
 func configDirectory(plcHost string) identity.Directory {
-	dir := identity.DefaultDirectory()
-
-	cdir, ok := dir.(*identity.CacheDirectory)
-	if ok {
-		bdir, ok := cdir.Inner.(*identity.BaseDirectory)
-		if ok {
-			bdir.UserAgent = userAgentString()
-			if plcHost != "" {
-				bdir.PLCURL = plcHost
-			}
-		}
-	}
+	dir := identity.NewDirectory(
+		identity.WithPLCURL(plcHost),
+		identity.WithUserAgent(userAgentString()),
+	)
 	return dir
 }
 
@@ -53,18 +45,11 @@ func configHTTPClient(timeout time.Duration, knownHost bool) *http.Client {
 
 // helper to configure a BaseDirectory (eg, for direct resolution w/o "lookup")
 func configBaseDirectory(plcHost string) *identity.BaseDirectory {
-	bdir := identity.BaseDirectory{
-		PLCURL: plcHost,
-		HTTPClient: http.Client{
-			Timeout:   30 * time.Second,
-			Transport: ssrf.PublicOnlyTransport(),
-		},
-		PLCClient: &http.Client{
-			Timeout: 30 * time.Second,
-		},
-		UserAgent: userAgentString(),
-	}
-	return &bdir
+	bdir := identity.NewBaseDirectory(
+		identity.WithPLCURL(plcHost),
+		identity.WithUserAgent(userAgentString()),
+	)
+	return bdir
 }
 
 func resolveIdent(ctx context.Context, cmd *cli.Command, arg string) (*identity.Identity, error) {
@@ -73,7 +58,9 @@ func resolveIdent(ctx context.Context, cmd *cli.Command, arg string) (*identity.
 		return nil, err
 	}
 
-	dir := configDirectory(cmd.String("plc-host"))
+	dir := identity.NewDirectory(
+		identity.WithPLCURL(cmd.String("plc-host")),
+	)
 	return dir.Lookup(ctx, id)
 }
 
