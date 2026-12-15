@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
@@ -12,7 +11,6 @@ import (
 	"github.com/bluesky-social/indigo/atproto/atclient"
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"github.com/bluesky-social/indigo/util/ssrf"
 
 	"github.com/urfave/cli/v3"
 )
@@ -97,10 +95,7 @@ func runPDSDescribe(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 	client := atclient.NewAPIClient(pdsHost)
-	client.Client = &http.Client{
-		Timeout:   30 * time.Second,
-		Transport: ssrf.PublicOnlyTransport(),
-	}
+	client.Client = configHTTPClient(30*time.Second, true)
 	client.Headers.Set("User-Agent", userAgentString())
 
 	resp, err := comatproto.ServerDescribeServer(ctx, client)
@@ -124,10 +119,7 @@ func runPDSAccountList(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 	client := atclient.NewAPIClient(pdsHost)
-	client.Client = &http.Client{
-		Timeout:   30 * time.Second,
-		Transport: ssrf.PublicOnlyTransport(),
-	}
+	client.Client = configHTTPClient(30*time.Second, true)
 	client.Headers.Set("User-Agent", userAgentString())
 	dir := identity.DefaultDirectory()
 
@@ -176,11 +168,10 @@ func runPDSAccountList(ctx context.Context, cmd *cli.Command) error {
 
 func runPDSAccountStatus(ctx context.Context, cmd *cli.Command) error {
 
-	pdsHost := cmd.String("pds-host")
-	if pdsHost == "" {
-		return fmt.Errorf("need to provide PDS host URL")
+	pdsHost, err := pdsHostArg(cmd)
+	if err != nil {
+		return err
 	}
-
 	didStr := cmd.Args().First()
 	if didStr == "" {
 		return fmt.Errorf("need to provide account DID as argument")
@@ -195,10 +186,7 @@ func runPDSAccountStatus(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	client := atclient.NewAPIClient(pdsHost)
-	client.Client = &http.Client{
-		Timeout:   30 * time.Second,
-		Transport: ssrf.PublicOnlyTransport(),
-	}
+	client.Client = configHTTPClient(30*time.Second, true)
 	client.Headers.Set("User-Agent", userAgentString())
 
 	r, err := comatproto.SyncGetRepoStatus(ctx, client, did.String())

@@ -483,10 +483,7 @@ func runAccountCreate(ctx context.Context, cmd *cli.Command) error {
 
 	// create a new API client to connect to the account's PDS
 	client := atclient.NewAPIClient(pdsHost)
-	client.Client = &http.Client{
-		Timeout:   30 * time.Second,
-		Transport: ssrf.PublicOnlyTransport(),
-	}
+	client.Client = configHTTPClient(30*time.Second, true)
 	client.Headers.Set("User-Agent", userAgentString())
 	return createAccount(ctx, cmd, client, cmd.String("invite-code"))
 }

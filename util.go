@@ -38,6 +38,19 @@ func configDirectory(plcHost string) identity.Directory {
 	return dir
 }
 
+// helper to configure an http.Client with a given timeout, and context about whether the hostname is trusted or resolved from network.
+//
+// 'knownHost' indicates that the user supplied the hostname directly, in which case SSRF protections should not be applied.
+func configHTTPClient(timeout time.Duration, knownHost bool) *http.Client {
+	if knownHost {
+		return &http.Client{Timeout: timeout}
+	}
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: ssrf.PublicOnlyTransport(),
+	}
+}
+
 // helper to configure a BaseDirectory (eg, for direct resolution w/o "lookup")
 func configBaseDirectory(plcHost string) *identity.BaseDirectory {
 	bdir := identity.BaseDirectory{
