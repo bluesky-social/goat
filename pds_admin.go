@@ -6,8 +6,10 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/atproto/atclient"
@@ -172,6 +174,11 @@ var cmdPDSAdmin = &cli.Command{
 }
 
 func pdsAdminClient(cmd *cli.Command) (*atclient.APIClient, error) {
+	pdsHost := cmd.String("pds-host")
+	if !strings.Contains(pdsHost, "://") {
+		return nil, fmt.Errorf("PDS host is not a url: %s", pdsHost)
+	}
+
 	adminPass := cmd.String("admin-password")
 	if adminPass == "" {
 		// try reading from PDS env file (if we are on PDS host or docker container)
@@ -191,7 +198,13 @@ func pdsAdminClient(cmd *cli.Command) (*atclient.APIClient, error) {
 	if adminPass == "" {
 		return nil, fmt.Errorf("PDS admin password required")
 	}
-	c := atclient.NewAdminClient(cmd.String("pds-host"), adminPass)
+	c := atclient.NewAdminClient(pdsHost, adminPass)
+	c.Client = &http.Client{
+		// longer timeout for admin commands
+		Timeout: 60 * time.Second,
+		// NOTE: intentionally no SSRF protection for localhost admin
+	}
+	c.Headers.Set("User-Agent", userAgentString())
 	return c, nil
 }
 
@@ -499,6 +512,9 @@ func runPDSAdminAccountCreate(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return fmt.Errorf("failed to create invite code: %w", err)
 	}
+
+	// wipe the auth part of the admin client. the createAccount endpoint doesn't actually work with admin auth
+	client.Auth = nil
 
 	return createAccount(ctx, cmd, client, inviteResp.Code)
 }
