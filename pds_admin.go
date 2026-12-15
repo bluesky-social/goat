@@ -171,7 +171,7 @@ var cmdPDSAdmin = &cli.Command{
 	},
 }
 
-func NewPDSAdminClient(cmd *cli.Command) (*atclient.APIClient, error) {
+func pdsAdminClient(cmd *cli.Command) (*atclient.APIClient, error) {
 	adminPass := cmd.String("admin-password")
 	if adminPass == "" {
 		// try reading from PDS env file (if we are on PDS host or docker container)
@@ -208,7 +208,7 @@ func runPDSAdminAccountTakedown(ctx context.Context, cmd *cli.Command) error {
 
 	reversal := cmd.Bool("reverse")
 
-	client, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -231,7 +231,7 @@ func runPDSAdminAccountTakedown(ctx context.Context, cmd *cli.Command) error {
 
 func runPDSAdminAccountList(ctx context.Context, cmd *cli.Command) error {
 
-	client, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -281,7 +281,7 @@ func runPDSAdminAccountDelete(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	client, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -302,7 +302,7 @@ func runPDSAdminAccountInfo(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	client, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -330,7 +330,7 @@ func runPDSAdminAccountUpdate(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	client, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -378,7 +378,7 @@ func runPDSAdminAccountResetPassword(ctx context.Context, cmd *cli.Command) erro
 		return err
 	}
 
-	client, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -412,7 +412,7 @@ func runPDSAdminBlobStatus(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	client, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -447,7 +447,7 @@ func runPDSAdminBlobPurge(ctx context.Context, cmd *cli.Command) error {
 
 	reversal := cmd.Bool("reverse")
 
-	client, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -470,7 +470,7 @@ func runPDSAdminBlobPurge(ctx context.Context, cmd *cli.Command) error {
 
 func runPDSAdminCreateInvites(ctx context.Context, cmd *cli.Command) error {
 
-	client, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -488,12 +488,12 @@ func runPDSAdminCreateInvites(ctx context.Context, cmd *cli.Command) error {
 }
 
 func runPDSAdminAccountCreate(ctx context.Context, cmd *cli.Command) error {
-	adminClient, err := NewPDSAdminClient(cmd)
+	client, err := pdsAdminClient(cmd)
 	if err != nil {
 		return err
 	}
 
-	inviteResp, err := comatproto.ServerCreateInviteCode(ctx, adminClient, &comatproto.ServerCreateInviteCode_Input{
+	inviteResp, err := comatproto.ServerCreateInviteCode(ctx, client, &comatproto.ServerCreateInviteCode_Input{
 		UseCount: 1,
 	})
 	if err != nil {
