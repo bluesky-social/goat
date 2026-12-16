@@ -141,7 +141,7 @@ $ goat firehose --account-events | jq .payload.handle
 [...]
 
 # text of posts (empty lines for post-deletions)
-$ goat firehose - app.bsky.feed.post --ops | jq .record.text
+$ goat firehose -c app.bsky.feed.post --ops | jq .record.text
 [...]
 
 # sample ratio of languages in current posts
@@ -178,7 +178,7 @@ goat xrpc procedure @pds com.atproto.repo.uploadBlob Content-Type:image/png - < 
 
 # make an authenticated XRPC call to the PDS. in this case, create a dummy record, demonstrating how to construct trequest body fields via args
 # note that 'goat record create' provides the same functionality
-goat xrpc procedure @pds com.atproto.repo.createRecord repo=did:plc:abc123 collection=example.nsid.record rkey=goat01 validate:=false 'record:={"text": "hello"}'
+goat xrpc procedure @pds com.atproto.repo.createRecord 'repo:="did:plc:abc123"' collection=example.nsid.record rkey=goat01 validate:=false 'record:={"text": "hello"}'
 ```
 
 JSON responses are pretty-printed, including `application/*+json` responses. If
