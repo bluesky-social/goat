@@ -4,6 +4,12 @@
 All notable changes to this project will be documented in this file. The format
 is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [UNRELEASED]
+
+### Changed
+
+- updated `go-didplc` dependency
+
 ## [0.2.11] - 2026-12-14
 
 Note: this release does not include spaces sub-command.
