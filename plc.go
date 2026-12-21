@@ -14,7 +14,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/bluesky-social/indigo/util"
 
-	"github.com/did-method-plc/go-didplc"
+	"github.com/did-method-plc/go-didplc/didplc"
 
 	"github.com/urfave/cli/v3"
 )

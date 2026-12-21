@@ -10,7 +10,7 @@ import (
 	"github.com/bluesky-social/indigo/api/agnostic"
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/atproto/atcrypto"
-	"github.com/did-method-plc/go-didplc"
+	"github.com/did-method-plc/go-didplc/didplc"
 
 	"github.com/urfave/cli/v3"
 )
