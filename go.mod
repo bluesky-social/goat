@@ -1,13 +1,11 @@
 module github.com/bluesky-social/goat
 
-go 1.27
-
-toolchain go1.27.3
+go 1.27.3
 
 require (
 	github.com/adrg/xdg v0.5.3
 	github.com/bluesky-social/indigo v0.0.0-20261214211523-cec4b30e1f7b
-	github.com/did-method-plc/go-didplc v0.0.0-20251009212921-7b7a252b8019
+	github.com/did-method-plc/go-didplc v0.3.0
 	github.com/earthboundkid/versioninfo/v2 v2.24.1
 	github.com/gorilla/websocket v1.5.3
 	github.com/hyphacoop/go-dasl v0.8.0
@@ -17,7 +15,7 @@ require (
 	github.com/joho/godotenv v1.5.1
 	github.com/multiformats/go-multihash v0.2.3
 	github.com/stretchr/testify v1.12.1
-	github.com/urfave/cli/v3 v3.14.0
+	github.com/urfave/cli/v3 v3.15.2
 	github.com/xlab/treeprint v1.2.0
 	github.com/yudai/gojsondiff v1.0.0
 	golang.org/x/term v0.46.0
@@ -98,7 +96,7 @@ require (
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
 	golang.org/x/sys v0.48.0 // indirect
-	golang.org/x/text v0.42.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
